@@ -1550,6 +1550,18 @@ private fun ResultScreen(
         return
     }
 
+    // Score-ring reveal, held at screen level (not inside the LazyColumn items)
+    // so scrolling a card away and back never replays it. One driver feeds every
+    // visible ring, so they fill together; it replays when the tab is opened
+    // again (the screen is recreated) and after every finished refresh.
+    var refreshGeneration by remember { mutableIntStateOf(0) }
+    var wasLoading by remember { mutableStateOf(screenState.loading) }
+    LaunchedEffect(screenState.loading) {
+        if (wasLoading && !screenState.loading) refreshGeneration++
+        wasLoading = screenState.loading
+    }
+    val ringReveal = rememberRevealedProgress(target = 1f, replayKey = refreshGeneration)
+
     val context = LocalContext.current
     val shareScope = rememberCoroutineScope()
     val totals = result.rows.mapNotNull { it.total.toDoubleOrNull() }
@@ -1633,7 +1645,7 @@ private fun ResultScreen(
                     )
                 }
             } else {
-                items(result.rows) { ResultCourseCard(it) }
+                items(result.rows) { ResultCourseCard(it, revealed = ringReveal) }
             }
         }
     }
@@ -1749,7 +1761,7 @@ private fun ResultHeroDivider() {
 }
 
 @Composable
-private fun ResultCourseCard(row: ExamRow) {
+private fun ResultCourseCard(row: ExamRow, revealed: () -> Float) {
     val accent = gradeColor(row.grade)
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1758,7 +1770,7 @@ private fun ResultCourseCard(row: ExamRow) {
     ) {
         Column(Modifier.padding(AppSpacing.Lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ResultScoreRing(total = row.total, grade = row.grade)
+                ResultScoreRing(total = row.total, grade = row.grade, revealed = revealed)
                 Spacer(Modifier.width(14.dp))
                 Text(
                     row.course,
@@ -1803,9 +1815,13 @@ private fun ResultCourseCard(row: ExamRow) {
 /**
  * Score ring: the arc only fills when the portal total is a number out of 100.
  * A raw or missing total still renders, just without the "/100" denominator.
+ *
+ * The sweep follows [revealed] (a draw-phase value), so every visible ring
+ * shares the screen-level fill: no recomposition per frame, and no stray round
+ * cap dot on an empty or not-yet-started arc.
  */
 @Composable
-private fun ResultScoreRing(total: String, grade: String) {
+private fun ResultScoreRing(total: String, grade: String, revealed: () -> Float) {
     val parsed = total.trim().toDoubleOrNull()
     val outOfHundred = parsed != null && parsed in 0.0..100.0
     val fraction = if (outOfHundred) (parsed!! / 100.0).toFloat() else 0f
@@ -1829,15 +1845,18 @@ private fun ResultScoreRing(total: String, grade: String) {
                     style = Stroke(width = stroke)
                 )
                 if (fraction > 0f) {
-                    drawArc(
-                        color = accent,
-                        startAngle = -90f,
-                        sweepAngle = 360f * fraction,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
+                    val sweep = 360f * fraction * revealed()
+                    if (sweep > 0f) {
+                        drawArc(
+                            color = accent,
+                            startAngle = -90f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
                 }
             }
             .clearAndSetSemantics {
