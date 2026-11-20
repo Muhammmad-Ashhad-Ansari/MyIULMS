@@ -11,7 +11,7 @@
 <p align="center">
   <img alt="Release v1.4.0" src="https://img.shields.io/badge/Release-v1.4.0-3fb950?style=for-the-badge">
   <img alt="Target SDK 37" src="https://img.shields.io/badge/Target%20SDK-Android%2037-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="285 unit tests passing" src="https://img.shields.io/badge/Unit%20Tests-285%20passing-3fb950?style=for-the-badge">
+  <img alt="292 unit tests passing" src="https://img.shields.io/badge/Unit%20Tests-292%20passing-3fb950?style=for-the-badge">
   <a href="https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS/blob/main/LICENSE">
     <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
   </a>
@@ -158,7 +158,7 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`
 .\gradlew.bat testDebugUnitTest --rerun-tasks
 ```
 
-223 JVM unit tests across 24 suites covering schedule interval maths, day-index arithmetic, sticky-header highlight selection, class-reminder timing, portal and exam-schedule parsing, course-evaluation parsing, transcript analytics, attendance risk, the widget's next-class state, the encrypted cache envelope, share-text formatting, and the portal's Cloudflare challenge — detection, cookie bridging, session pairing, and single-flight serialization.
+292 JVM unit tests across 31 suites covering schedule interval maths, day-index arithmetic, sticky-header highlight selection, class-reminder timing, portal and exam-schedule parsing, course-evaluation parsing, transcript analytics, attendance risk, the widget's next-class state, the encrypted cache envelope, share-text formatting, and the portal's Cloudflare challenge — detection, cookie bridging, session pairing, and single-flight serialization.
 
 ---
 

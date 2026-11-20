@@ -5,6 +5,8 @@ import android.os.Looper
 import android.webkit.WebSettings
 import okhttp3.Cookie
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /*
  * iulms.edu.pk ke login page ab Cloudflare managed challenge ke peeche hain:
@@ -45,7 +47,8 @@ const val SILENT_SOLVE_TIMEOUT_MS = 3_000L
 const val INTERACTIVE_DETECT_MS = 1_500L
 
 /** Portal ka login endpoint — app isi par POST karta hai, WebView isi par solve karti hai. */
-val IULMS_LOGIN_URL: String get() = "$BASE/login/index.php"
+private const val PORTAL_LOGIN_PATH = "/login/index.php"
+val IULMS_LOGIN_URL: String get() = "$BASE$PORTAL_LOGIN_PATH"
 
 /**
  * Off-screen solve ka hook (AppContainer `PortalChallengeSolver.attach` se
@@ -131,6 +134,41 @@ fun isCloudflareChallenge(statusCode: Int, cfMitigated: String?, body: String): 
 /** OkHttp response headers wala overload. */
 fun isCloudflareChallenge(statusCode: Int, headers: Headers?, body: String): Boolean =
     isCloudflareChallenge(statusCode, headers?.get(CF_CHALLENGE_HEADER), body)
+
+private val PORTAL_HOST: String by lazy { BASE.toHttpUrl().host }
+
+/**
+ * WebView ke page ka faisla: challenge poora hua?
+ *
+ * Portal ka apna login page ya root chahiye, aur challenge ke ilawa ek asli
+ * title. Sirf "title challenge nahi hai" kaafi nahi tha — campus Wi-Fi par
+ * captive-portal / proxy error page kisi bhi title ke saath aa sakta hai, aur
+ * stale cf_clearance ke saath woh sheet ko galti se band kar deta tha.
+ */
+fun isPortalPageForSolve(url: String?, title: String?): Boolean {
+    val page = url?.toHttpUrlOrNull() ?: return false
+    if (page.host != PORTAL_HOST) return false
+    val path = page.encodedPath
+    if (path != "/" && !path.startsWith(PORTAL_LOGIN_PATH)) return false
+    val clean = title?.trim().orEmpty()
+    if (clean.isEmpty()) return false
+    return !clean.contains(CF_CHALLENGE_MARKER_TITLE, ignoreCase = true) &&
+        !clean.contains(CF_CHALLENGE_MARKER_HOST, ignoreCase = true)
+}
+
+/**
+ * OkHttp readiness probe ka faisla: response asal portal se aayi hai?
+ *
+ * 2xx hi kaafi nahi — campus proxy 200 ke saath apna page bhi de sakta hai.
+ * Login form ya signed-in home ka marker chahiye. Challenge response kabhi
+ * ready nahi hoti.
+ */
+fun isPortalResponseReady(statusCode: Int, headers: Headers?, body: String): Boolean {
+    if (statusCode !in 200..299) return false
+    if (isCloudflareChallenge(statusCode, headers, body)) return false
+    return body.contains("login/logout.php", ignoreCase = true) ||
+        body.contains("name=\"username\"", ignoreCase = true)
+}
 
 /**
  * `CookieManager.getCookie(url)` ka "a=1; b=2" header → OkHttp cookies.

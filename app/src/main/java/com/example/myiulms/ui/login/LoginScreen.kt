@@ -117,10 +117,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.myiulms.IULMS_LOGIN_URL
 import com.example.myiulms.MainViewModel
 import com.example.myiulms.PortalChallengeSolver
+import com.example.myiulms.PortalReadiness
 import com.example.myiulms.R
 import com.example.myiulms.ui.components.rememberAppHaptics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The public "Before you sign in" guide (GitHub Pages, output/myiulms-data-flow-figure):
@@ -781,11 +784,15 @@ private fun DeveloperCredit(modifier: Modifier = Modifier) {
  * Interactive Cloudflare check: the portal's own login page inside a WebView,
  * hosted in a Material sheet (same pattern as [HowItWorksSheet]).
  *
- * Auto-closes the moment the check completes — a new `cf_clearance`, or an
- * already-valid clearance with the challenge page gone ([PortalChallengeSolver
- * .isSolveComplete]) — and resumes the pending sign-in. "Continue to sign in"
- * appears once cleared (fallback if the poll misses), "Cancel" is always
- * available and never reports invalid credentials.
+ * A new `cf_clearance` (or an already-valid one on the portal's own page,
+ * [PortalChallengeSolver.isSolveComplete]) is not enough on its own: the cookie
+ * is bound to the client IP, and a campus proxy can give the WebView and the
+ * app different egress addresses. So the sheet confirms readiness with its own
+ * request ([PortalReadiness]) before closing; if that request is still
+ * challenged, the sheet stays open with "Retry check" instead of closing and
+ * reopening in a loop. "Continue to sign in" appears once confirmed (fallback
+ * if the poll misses), "Cancel" is always available and never reports invalid
+ * credentials.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -797,10 +804,13 @@ private fun PortalVerificationSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var webView by remember { mutableStateOf<WebView?>(null) }
-    // Snapshot at open: only a *changed* clearance (or a challenge-free page)
-    // counts as success — a stale value must not close the sheet instantly.
+    // Snapshot at open: only a *changed* clearance (or the portal's own page
+    // with the same clearance) counts as success — a stale value must not
+    // close the sheet instantly.
     val seenClearance = remember { PortalChallengeSolver.clearanceValue() }
-    var cleared by remember { mutableStateOf(false) }
+    var phase by remember { mutableStateOf(VerificationPhase.Waiting) }
+    // Bumped by "Retry check": restarts the poll after a reload.
+    var retryKey by remember { mutableStateOf(0) }
 
     val finish: (Boolean) -> Unit = { resume ->
         scope.launch { sheetState.hide() }.invokeOnCompletion {
@@ -810,17 +820,34 @@ private fun PortalVerificationSheet(
         }
     }
 
-    LaunchedEffect(webView) {
+    LaunchedEffect(webView, retryKey) {
         val view = webView ?: return@LaunchedEffect
         while (true) {
             delay(400)
-            if (PortalChallengeSolver.isSolveComplete(view, seenClearance)) {
-                PortalChallengeSolver.persistCookies()
-                cleared = true
-                finish(true)
-                return@LaunchedEffect
+            if (!PortalChallengeSolver.isSolveComplete(view, seenClearance)) continue
+            // The check is done in the WebView, but the clearance may still be
+            // rejected for OkHttp (different egress IP). Confirm with the app's
+            // own request before closing, so a blocked network shows a clear
+            // message here instead of closing and reopening the sheet.
+            phase = VerificationPhase.Confirming
+            val ready = withContext(Dispatchers.IO) {
+                PortalReadiness.isReady(PortalChallengeSolver.cookieHeader())
             }
+            if (ready) {
+                PortalChallengeSolver.persistCookies()
+                phase = VerificationPhase.Cleared
+                finish(true)
+            } else {
+                phase = VerificationPhase.Blocked
+            }
+            return@LaunchedEffect
         }
+    }
+
+    val retryCheck: () -> Unit = {
+        phase = VerificationPhase.Waiting
+        retryKey++
+        webView?.reload()
     }
 
     // sheetGesturesEnabled = false: sheet ka drag aur nested-scroll dono WebView
@@ -828,7 +855,7 @@ private fun PortalVerificationSheet(
     // Ab WebView apne andar khud scroll karta hai; sheet sirf Cancel / back /
     // scrim tap par band hoti hai (drag-to-dismiss bilkul nahi).
     ModalBottomSheet(
-        onDismissRequest = { finish(cleared) },
+        onDismissRequest = { finish(phase == VerificationPhase.Cleared) },
         sheetState = sheetState,
         sheetGesturesEnabled = false,
         dragHandle = null
@@ -914,9 +941,24 @@ private fun PortalVerificationSheet(
                 )
             }
             Spacer(Modifier.height(14.dp))
-            VerificationStatusCard(cleared)
+            VerificationStatusCard(phase)
             Spacer(Modifier.height(10.dp))
-            if (cleared) {
+            if (phase == VerificationPhase.Blocked) {
+                Button(
+                    onClick = retryCheck,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(ControlHeight),
+                    shape = ControlShape
+                ) {
+                    Text(
+                        "Retry check",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+            } else if (phase == VerificationPhase.Cleared) {
                 Button(
                     onClick = { finish(true) },
                     modifier = Modifier
@@ -950,37 +992,56 @@ private fun PortalVerificationSheet(
     }
 }
 
+/** What the status strip under the WebView is reporting. */
+private enum class VerificationPhase { Waiting, Confirming, Blocked, Cleared }
+
 /**
  * Status strip under the WebView. A tonal card with a title and one line of
  * guidance, not a bare spinner: the student can tell at a glance whether the
- * check is still running or has finished, and the card is a polite live region
- * so TalkBack announces the change without interrupting.
+ * check is still running, is being confirmed with the app, or could not be
+ * confirmed on this network, and the card is a polite live region so TalkBack
+ * announces the change without interrupting.
  */
 @Composable
-private fun VerificationStatusCard(cleared: Boolean) {
+private fun VerificationStatusCard(phase: VerificationPhase) {
     val colors = MaterialTheme.colorScheme
     val dark = isDarkSurface()
+    val cleared = phase == VerificationPhase.Cleared
+    val blocked = phase == VerificationPhase.Blocked
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite },
         shape = ControlShape,
-        color = if (cleared) colors.tertiaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (cleared) colors.onTertiaryContainer else colors.onSurface
+        color = when {
+            cleared -> colors.tertiaryContainer
+            blocked -> colors.errorContainer
+            else -> colors.surfaceContainerHigh
+        },
+        contentColor = when {
+            cleared -> colors.onTertiaryContainer
+            blocked -> colors.onErrorContainer
+            else -> colors.onSurface
+        }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (cleared) {
-                Icon(
+            when {
+                cleared -> Icon(
                     Icons.Outlined.CheckCircle,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = colors.tertiary
                 )
-            } else {
-                CircularProgressIndicator(
+                blocked -> Icon(
+                    Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.error
+                )
+                else -> CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp,
                     color = colors.primary,
@@ -990,22 +1051,33 @@ private fun VerificationStatusCard(cleared: Boolean) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (cleared) "Verification complete" else "Waiting for the portal",
+                    when (phase) {
+                        VerificationPhase.Cleared -> "Verification complete"
+                        VerificationPhase.Confirming -> "Confirming access"
+                        VerificationPhase.Blocked -> "Access not confirmed"
+                        VerificationPhase.Waiting -> "Waiting for the portal"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    if (cleared) {
-                        "You're verified — the app reopens the portal now."
-                    } else {
-                        "If a checkbox appears above, tap it to finish."
+                    when (phase) {
+                        VerificationPhase.Cleared ->
+                            "You're verified — the app reopens the portal now."
+                        VerificationPhase.Confirming ->
+                            "The check passed — confirming the app can reach the portal."
+                        VerificationPhase.Blocked ->
+                            "The check passed, but the app couldn't reach the portal. " +
+                                "Retry the check — if it keeps happening, switch networks."
+                        VerificationPhase.Waiting ->
+                            "If a checkbox appears above, tap it to finish."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (cleared) {
-                        colors.onTertiaryContainer.copy(alpha = 0.8f)
-                    } else {
-                        colors.onSurfaceVariant
+                    color = when {
+                        cleared -> colors.onTertiaryContainer.copy(alpha = 0.8f)
+                        blocked -> colors.onErrorContainer.copy(alpha = 0.8f)
+                        else -> colors.onSurfaceVariant
                     }
                 )
             }

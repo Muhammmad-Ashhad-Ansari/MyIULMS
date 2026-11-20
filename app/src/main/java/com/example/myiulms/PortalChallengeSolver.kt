@@ -33,8 +33,9 @@ import java.util.concurrent.atomic.AtomicReference
  * string OkHttp bhejta hai, warna cf_clearance (us par bound) reject ho jati hai.
  *
  * Success ka contract ([isSolveComplete]): **naya** cf_clearance (snapshot se
- * badal gaya) YA clearance maujood aur page challenge nahi — stale clearance
- * jiske paas nahi, sirf wahi fail hoti, auto-loop nahi banta.
+ * badal gaya) YA clearance maujood aur page portal ka apna login page/root hai
+ * (plain title check nahi — captive-portal page use pass nahi karta), warna
+ * sheet galti se band ho kar auto-loop banati thi.
  *
  * Yeh object Android par depend karta hai; unit tests sirf PortalChallenge.kt
  * ki pure logic test karti hain.
@@ -160,19 +161,20 @@ object PortalChallengeSolver {
 
     /**
      * Solve complete? Ya to **naya** cf_clearance (snapshot se badal gaya), ya
-     * clearance maujood aur page ab challenge nahi (title "Just a moment..."
-     * nahi). Doosra case tab aata hai jab clearance pehle se valid ho (app
-     * restart, interactive resume) aur CF usi ko accept kar le — value na
-     * badle, isliye sirf snapshot-diff hota to wahan false timeout hota.
+     * clearance maujood aur WebView portal ke apne page par hai
+     * ([isPortalPageForSolve]). Doosra case tab aata hai jab clearance pehle se
+     * valid ho (app restart, interactive resume) aur CF usi ko accept kar le.
      *
-     * Main thread par call hoti hai (WebView.title).
+     * Sirf title dekhna kaafi nahi: captive-portal / proxy error page ka koi
+     * bhi title ho sakta hai, aur stale clearance ke saath woh sheet turant
+     * band karke fail hota retry shuru kar deta tha.
+     *
+     * Main thread par call hoti hai (WebView.url / title).
      */
     fun isSolveComplete(webView: WebView, seenClearance: String?): Boolean {
         val now = clearanceValue() ?: return false
         if (now != seenClearance) return true
-        val title = webView.title?.trim().orEmpty()
-        if (title.isEmpty()) return false
-        return !title.contains("just a moment", ignoreCase = true)
+        return isPortalPageForSolve(webView.url, webView.title)
     }
 
     /**

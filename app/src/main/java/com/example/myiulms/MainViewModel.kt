@@ -78,6 +78,16 @@ class MainViewModel(
     private val KEY_LAST_AUTOMATIC_CHECK = "last_automatic_check_ms"
     private var automaticCheckClaimedInWindow = false
 
+    /**
+     * Sheet kitni baar KHUD khul sakti hai. Network jo har retry par phir
+     * challenge de (campus proxy ka badalta egress IP), us par sheet ka
+     * infinite open/close loop na bane. Counter har resume par badhta hai;
+     * student ka manual sign-in/refresh, cancel ya koi successful load
+     * reset karta hai.
+     */
+    private val MAX_AUTOMATIC_VERIFICATION_CYCLES = 2
+    private var automaticVerificationCycles = 0
+
     // Har sign-in/sign-out (logout, session expiry, naya account) yahin se
     // guzarta hai, isliye widget ko yahin batate hain.
     private var loggedInState by mutableStateOf(false)
@@ -327,6 +337,7 @@ class MainViewModel(
             } catch (e: CloudflareChallengeException) {
                 // Portal verification pending — credentials failure NAHI.
                 // Saved credentials hon to sheet khulegi, warna transparent status.
+                // (Budget khatam ho to [handlePortalChallenge] khud message deta hai.)
                 handlePortalChallenge()
             } catch (e: Exception) {
                 errorMsg = e.toSignInErrorMessage()
@@ -350,6 +361,7 @@ class MainViewModel(
                 block()
                 val now = System.currentTimeMillis()
                 updateScreenState(screen) { screenStateSuccess() }
+                automaticVerificationCycles = 0
                 if (showRefreshFeedback) lastUpdatedAt = now
             } catch (e: CancellationException) {
                 // Session ended mid-load: no error card, no state write.
@@ -371,6 +383,11 @@ class MainViewModel(
                 // off par creds saved nahi hote, par Moodle session abhi bhi valid
                 // hai; sirf nayi clearance chahiye (relogin client khud karta hai).
                 portalVerifying = false
+                if (!mayAutoVerify()) {
+                    // Sheet khud khulti/badhti nahi rahegi — ek saaf message.
+                    updateScreenState(screen) { screenStateError(verificationBlockedMessage()) }
+                    return@launch
+                }
                 challengedScreens += screen
                 val user = savedUser
                 val pass = savedPassword
@@ -433,6 +450,12 @@ class MainViewModel(
             // karega. Yeh GALAT CREDENTIALS nahi hai, isliye yahan koi
             // sign-in error message nahi.
             portalVerifying = false
+            if (!mayAutoVerify()) {
+                // Sheet ko dobara kholna = wahi loop. Student ko seedha batao
+                // ke network par verification stick nahi ho rahi.
+                errorMsg = verificationBlockedMessage()
+                return
+            }
             pendingVerification = PendingVerification(user, pass, remember)
             portalVerificationSheet = true
             return
@@ -444,6 +467,8 @@ class MainViewModel(
         val identity = loginResult.second
 
         if (ok) {
+            // Signed in for real: agla challenge naye budget se shuru ho.
+            automaticVerificationCycles = 0
             loggedInUser = user
             applyStudentIdentity(identity)
 
@@ -467,8 +492,10 @@ class MainViewModel(
         }
     }
 
-    fun login(user: String, pass: String, remember: Boolean) = launchTask {
-        doLogin(user, pass, remember)
+    fun login(user: String, pass: String, remember: Boolean) {
+        // Student ka manual sign-in: verification ka naya budget.
+        automaticVerificationCycles = 0
+        launchTask { doLogin(user, pass, remember) }
     }
 
     /**
@@ -478,6 +505,8 @@ class MainViewModel(
      */
     fun resumePortalVerification() {
         portalVerificationSheet = false
+        // Har resume = ek automatic verification cycle (cap do ka hai).
+        automaticVerificationCycles++
         val pending = pendingVerification
         pendingVerification = null
         val retryScreens = challengedScreens.toList()
@@ -489,14 +518,14 @@ class MainViewModel(
                 withContext(Dispatchers.IO) { client.importWebViewCookies() }
                 launchTask {
                     doLogin(pending.user, pending.pass, pending.remember)
-                    retryScreens.forEach { refresh(it, showRefreshFeedback = false) }
+                    retryScreens.forEach { refreshTab(it, showRefreshFeedback = false) }
                 }
             } else {
                 // Mid-session (remember-me off): Moodle session valid hai, sirf
                 // clearance reject hui thi. Sirf clearance import karo — sheet ke
                 // guest cookies se authenticated session replace na ho.
                 withContext(Dispatchers.IO) { client.importPersistedClearance() }
-                retryScreens.forEach { refresh(it, showRefreshFeedback = false) }
+                retryScreens.forEach { refreshTab(it, showRefreshFeedback = false) }
             }
         }
     }
@@ -507,6 +536,7 @@ class MainViewModel(
         challengedScreens.clear()
         portalVerificationSheet = false
         portalVerifying = false
+        automaticVerificationCycles = 0
         errorMsg = if (showHome) {
             "Verification was cancelled. Pull down to try again."
         } else {
@@ -521,6 +551,10 @@ class MainViewModel(
      */
     private fun handlePortalChallenge() {
         portalVerifying = false
+        if (!mayAutoVerify()) {
+            errorMsg = verificationBlockedMessage()
+            return
+        }
         val user = savedUser
         val pass = savedPassword
         if (user != null && pass != null) {
@@ -531,6 +565,14 @@ class MainViewModel(
             loggedIn = false
         }
     }
+
+    /** Sheet khud se khulne ki ijaazat hai? [MAX_AUTOMATIC_VERIFICATION_CYCLES] ke baad nahi. */
+    private fun mayAutoVerify(): Boolean =
+        automaticVerificationCycles < MAX_AUTOMATIC_VERIFICATION_CYCLES
+
+    /** Loop block hone par ek hi, saaf message — sheet khud dobara nahi khulti. */
+    private fun verificationBlockedMessage(): String =
+        "Portal verification isn't completing on this network. Try again, or switch to mobile data."
 
     /** Sheet ke baad dobara chalane wala sign-in. */
     private data class PendingVerification(
@@ -550,6 +592,7 @@ class MainViewModel(
         pendingVerification = null
         portalVerificationSheet = false
         portalVerifying = false
+        automaticVerificationCycles = 0
         // Portal cache bhi: agla account kisi aur ka schedule na dekhe.
         portal.clear()
         errorMsg = null
@@ -714,6 +757,15 @@ class MainViewModel(
     // button and the retry buttons confirm with it; the pull gesture passes
     // false because its own on-screen indicator is the success signal.
     fun refresh(tab: Int, showRefreshFeedback: Boolean = true) {
+        // Student gesture (refresh button / pull / retry card): verification
+        // ka naya budget, taake blocked network par bhi ek aur koshish ho sake.
+        automaticVerificationCycles = 0
+        refreshTab(tab, showRefreshFeedback)
+    }
+
+    // Internal reload (verification ke baad) — counter ko reset nahi karta,
+    // warna cap kabhi lagta hi nahi aur loop chalta rehta hai.
+    private fun refreshTab(tab: Int, showRefreshFeedback: Boolean) {
         if (!loggedIn) {
             retryCachedSignIn()
             return

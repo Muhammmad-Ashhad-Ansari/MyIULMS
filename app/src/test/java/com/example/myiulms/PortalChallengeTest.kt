@@ -23,7 +23,10 @@ import kotlin.concurrent.thread
  *  2. User-Agent consistency — OkHttp and the WebView send the exact same
  *     string, because `cf_clearance` is bound to it,
  *  3. cookie sync — CookieManager's header → SessionCookieJar, with the
- *     Moodle session pair kept atomic.
+ *     Moodle session pair kept atomic,
+ *  4. solve completion + readiness — only the portal's own page (WebView) and
+ *     response (OkHttp probe) prove the clearance works, so a stale cookie
+ *     plus a captive-portal page cannot close the sheet and start a loop.
  *
  * Fixtures are synthetic (headers/markers only, no student data).
  */
@@ -221,7 +224,70 @@ class PortalChallengeTest {
         assertEquals(incoming, withCoherentSessionPair(incoming, setOf("MoodleSession")))
     }
 
-    // ---------------- 4. Single-flight (concurrent challenge / re-login) ----------------
+    // ---------------- 4. Solve completion + OkHttp readiness ----------------
+    // WebView ka page aur OkHttp probe dono tabhi "ready" hain jab asal portal
+    // ka page ho. Stale cf_clearance + captive-portal / error page pehle sheet
+    // ko turant band kar deta tha, phir fail hota retry dobara sheet kholta
+    // tha — campus Wi-Fi ka open/close loop.
+
+    private val portalTitle = "IU Learning Management System"
+
+    @Test
+    fun portalLoginPageWithRealTitleCompletesTheSolve() {
+        assertTrue(isPortalPageForSolve(IULMS_LOGIN_URL, portalTitle))
+        assertTrue(isPortalPageForSolve("$IULMS_LOGIN_URL?reason=SessionExpired", portalTitle))
+    }
+
+    @Test
+    fun portalRootCompletesTheSolve() {
+        assertTrue(isPortalPageForSolve("$BASE/", portalTitle))
+    }
+
+    @Test
+    fun challengePageNeverCompletesTheSolve() {
+        assertFalse(isPortalPageForSolve(IULMS_LOGIN_URL, "Just a moment..."))
+        assertFalse(isPortalPageForSolve(IULMS_LOGIN_URL, "challenges.cloudflare.com"))
+        // Blank title = page abhi paint nahi hua — intezaar karo.
+        assertFalse(isPortalPageForSolve(IULMS_LOGIN_URL, "   "))
+        assertFalse(isPortalPageForSolve(IULMS_LOGIN_URL, null))
+    }
+
+    @Test
+    fun captivePortalAndForeignHostsNeverCompleteTheSolve() {
+        assertFalse(isPortalPageForSolve("http://wifi.example.edu/signin", "Campus Wi-Fi"))
+        // Origin ka lookalike host: portal nahi hai.
+        assertFalse(isPortalPageForSolve("https://iulms.edu.pk.evil.example/", portalTitle))
+        assertFalse(isPortalPageForSolve("not a url", portalTitle))
+        assertFalse(isPortalPageForSolve(null, portalTitle))
+    }
+
+    @Test
+    fun portalPagesOutsideLoginDoNotCountAsSolved() {
+        // Challenge login page par solve hota hai; koi bhi gate/error page
+        // "title theek hai" ke bharose pass nahi hona chahiye.
+        assertFalse(isPortalPageForSolve("$BASE/lib/tooltip.php", portalTitle))
+        assertFalse(isPortalPageForSolve("$BASE/StudentEvaluation.php", portalTitle))
+    }
+
+    @Test
+    fun readinessAcceptsLoginFormAndSignedInHome() {
+        val loginForm = """<html><input name="username"><input name="password"></html>"""
+        assertTrue(isPortalResponseReady(200, null as Headers?, loginForm))
+        val home = """<html><a href="/login/logout.php?sesskey=x">Log out</a></html>"""
+        assertTrue(isPortalResponseReady(200, null as Headers?, home))
+    }
+
+    @Test
+    fun readinessRejectsChallengeProxyAndErrorPages() {
+        val challengeHeaders = Headers.headersOf(CF_CHALLENGE_HEADER, CF_CHALLENGE_HEADER_VALUE)
+        assertFalse(isPortalResponseReady(403, challengeHeaders, ""))
+        // Proxy 200 ke saath apna page deta hai — portal markers chahiye.
+        assertFalse(isPortalResponseReady(200, null as Headers?, "<html>Sign in to Wi-Fi</html>"))
+        assertFalse(isPortalResponseReady(302, null as Headers?, ""))
+        assertFalse(isPortalResponseReady(500, null as Headers?, ""))
+    }
+
+    // ---------------- 5. Single-flight (concurrent challenge / re-login) ----------------
     // Do tabs ek saath 403 kha sakte hain ya session expiry par pahunch sakte
     // hain. Gate guarantee karta hai: ek hi WebView solve / ek hi login POST.
 
