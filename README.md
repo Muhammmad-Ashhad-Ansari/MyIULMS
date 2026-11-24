@@ -11,7 +11,7 @@
 <p align="center">
   <img alt="Release v1.4.0" src="https://img.shields.io/badge/Release-v1.4.0-3fb950?style=for-the-badge">
   <img alt="Target SDK 37" src="https://img.shields.io/badge/Target%20SDK-Android%2037-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="292 unit tests passing" src="https://img.shields.io/badge/Unit%20Tests-292%20passing-3fb950?style=for-the-badge">
+  <img alt="307 unit tests passing" src="https://img.shields.io/badge/Unit%20Tests-307%20passing-3fb950?style=for-the-badge">
   <a href="https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS/blob/main/LICENSE">
     <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
   </a>
@@ -158,7 +158,7 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`
 .\gradlew.bat testDebugUnitTest --rerun-tasks
 ```
 
-292 JVM unit tests across 31 suites covering schedule interval maths, day-index arithmetic, sticky-header highlight selection, class-reminder timing, portal and exam-schedule parsing, course-evaluation parsing, transcript analytics, attendance risk, the widget's next-class state, the encrypted cache envelope, share-text formatting, and the portal's Cloudflare challenge — detection, cookie bridging, session pairing, and single-flight serialization.
+307 JVM unit tests across 32 suites covering schedule interval maths, day-index arithmetic, sticky-header highlight selection, class-reminder timing, portal and exam-schedule parsing, course-evaluation parsing, transcript analytics, attendance risk, the widget's next-class state, the encrypted cache envelopes (weekly and exam-schedule, including expiry and page classification), share-text formatting, and the portal's Cloudflare challenge — detection, cookie bridging, session pairing, and single-flight serialization.
 
 ---
 
@@ -183,7 +183,7 @@ MyIULMS/
 │   │   │   ├── PortalChallengeSolver.kt # Off-screen and interactive WebView verification
 │   │   │   ├── UpdateChecker.kt         # Public GitHub release check
 │   │   │   ├── alarms/                  # Class-reminder timing, notifications, alarm chain
-│   │   │   ├── data/                    # Encrypted offline schedule cache and repository
+│   │   │   ├── data/                    # Encrypted offline weekly and exam-schedule caches
 │   │   │   ├── domain/attendance/       # Attendance-risk rules
 │   │   │   └── ui/
 │   │   │       ├── login/               # Sign-in screen and "how sign-in works" sheet
@@ -220,7 +220,7 @@ MyIULMS/
 | JSON parsing | `org.json` |
 | Async work | Kotlin Coroutines 1.8 |
 | Credential storage | AndroidX Security Crypto 1.1 (`EncryptedSharedPreferences`) |
-| Offline schedule cache | AES-256-GCM with an Android Keystore key |
+| Offline schedule caches | AES-256-GCM with an Android Keystore key |
 | Minimum Android | 8.0 (API 26) |
 | Target SDK | Android API 37 |
 
@@ -240,12 +240,13 @@ MyIULMS/
 | Included in cloud backup / phone transfer | No — excluded by the app's backup rules | Not applicable |
 | Session cookies | Memory only, cleared on sign-out | Memory only |
 | Weekly class schedule (for the home-screen widget) | Yes, as an AES-256-GCM file under its own Android Keystore key, excluded from backup | Nothing is written to disk |
+| Exam schedule (for the Exam sub-tab) | Yes, as a second AES-256-GCM file under the same Android Keystore key, excluded from backup; removed when the portal stops publishing it, and dropped 14 days after the last exam date | Nothing is written to disk |
 
-This protects a lost or backed-up phone well. It does **not** protect a rooted device, or one running software that can read app files, and no app can promise credentials can never leak. Signing out deletes the cached schedule and its key, and signing in to a different account discards the previous account's cache. Signing out ends the session but does **not** delete remembered credentials — log in again with "Remember me" unticked, or uninstall, to remove them.
+This protects a lost or backed-up phone well. It does **not** protect a rooted device, or one running software that can read app files, and no app can promise credentials can never leak. Signing out deletes the cached schedules and their key, and signing in to a different account discards the previous account's copies. Signing out ends the session but does **not** delete remembered credentials — log in again with "Remember me" unticked, or uninstall, to remove them.
 
 **Before you share.** Result, transcript, and schedule images include your **name**. Check an image before posting it. The app does not block screenshots.
 
-**Portal dependency.** Everything shown comes from IULMS, fetched when you open a screen. The only thing kept offline is the last weekly schedule (Remember me on), so the widget can show your next class; it updates whenever the app loads the schedule. If the portal is down or its pages change, parts of the app will stop working until updated.
+**Portal dependency.** Everything shown comes from IULMS, fetched when you open a screen. The only things kept offline (Remember me on) are the last weekly schedule, so the widget can show your next class, and the last exam schedule, so the Exam sub-tab can show a saved copy when the portal cannot be reached. Both update whenever the app loads them; the exam copy is deleted once the portal confirms no exam schedule is published, and expires two weeks after the last exam date. If the portal is down or its pages change, parts of the app will stop working until updated.
 
 **Signing.** The released APK uses the project's Android debug certificate:
 

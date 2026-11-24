@@ -119,7 +119,7 @@ Plus interface conveniences: a weekday shortcut bar, and a light/dark theme togg
 | Light / dark theme | **Yes** | `MainActivity.kt:108-136`, persisted in `iulms_ui` SharedPreferences |
 | Vouchers — view, download, print | **Yes** | `VoucherDownload.kt:88-127` (PDF to `Downloads/MyIULMS`), `VoucherPrintActivity.kt:87` (print job) |
 | Exam schedule | **Yes** | `/sic/examschedule.php`, `MainViewModel.kt:271-272` |
-| Offline / cached data | **Only the weekly schedule, only with Remember me on** | Encrypted file for the home-screen widget — `data/PortalCache.kt`, `data/PortalRepository.kt`; still no database (§5.4.1) |
+| Offline / cached data | **Weekly and exam schedules, only with Remember me on** | Encrypted files for the home-screen widget and the Exam sub-tab — `data/PortalCache.kt`, `data/PortalRepository.kt`, `data/ExamScheduleRepository.kt`; still no database (§5.4.1) |
 | Home-screen widget | **Yes** | `ui/widget/NextClassWidget.kt` (Jetpack Glance); reads only the cached schedule, never the network |
 | Android only | **Yes** | No iOS project in the repository; the PDF discusses Flutter/React Native only as an option the maintainer was asked to choose between, and the project was built natively in Kotlin |
 
@@ -192,28 +192,29 @@ So "your password never leaves RAM while the app is signed in" is the honest sta
 
 `SessionCookieJar` (`Iulms.kt:114-139`) is a `ConcurrentHashMap` **in process memory only**. It is never written to disk, never included in a backup, and is emptied on sign-out (`Iulms.kt:188-191` → `jar.clear()`). Expired cookies are dropped on read (`Iulms.kt:130-131`).
 
-The `iulms_ui` (theme flag) and `myilms_update_check` (a timestamp) SharedPreferences files **are** included in backups. They contain no personal data. Excluded from backups: `iulms_secure.xml` and `iulms_widget.xml` (the widget's signed-in flag, below); the schedule cache lives in a folder Android never backs up.
+The `iulms_ui` (theme flag) and `myilms_update_check` (a timestamp) SharedPreferences files **are** included in backups. They contain no personal data. Excluded from backups: `iulms_secure.xml` and `iulms_widget.xml` (the widget's signed-in flag, below); the schedule caches live in a folder Android never backs up.
 
-### 5.4.1 The offline schedule cache (home-screen widget)
+### 5.4.1 The offline schedule caches (home-screen widget and Exam sub-tab)
 
-**Simple answer:** for the widget to show your next class without logging in, the app keeps your weekly class schedule on the phone. It does this only when "Remember me" is ticked, the copy is encrypted, it is never backed up, and signing out deletes it.
+**Simple answer:** the app keeps two copies of portal data on the phone, and only when "Remember me" is ticked — your weekly class schedule, so the widget can show your next class without logging in, and your exam schedule, so the Exam sub-tab can show the last fetched copy when the portal cannot be reached. Both are encrypted, never backed up, and deleted on sign-out.
 
 | | Detail |
 |---|---|
-| What is stored | The weekly class schedule only: day, time, course title and code, room, faculty. No marks, attendance, transcript, vouchers, name, or credentials |
+| What is stored | The weekly class schedule (day, time, course title and code, room, faculty) and the exam schedule (date, time, course title, faculty, location, EDP code). No marks, attendance, transcript, vouchers, name, or credentials |
 | When | Only when you sign in with **Remember me ticked**. Signing in with it unticked writes nothing and deletes any existing copy |
-| Where | `noBackupFilesDir/portal-cache/weekly_schedule.bin` — app-private storage that Android excludes from both cloud backup and device-to-device transfer |
-| Encryption | AES-256-GCM, with a key generated inside **Android Keystore** (`portal_cache_v1`) that cannot be exported. A copy of the file taken to another device cannot be decrypted. A file that fails to decrypt is deleted, not trusted (`data/PortalCache.kt`) |
-| Whose data | Each file records a SHA-256 hash of the account's registration number (never the number itself) inside the encrypted payload (`data/CacheEnvelope.kt`) |
-| Deleted when | **Signing out** deletes the file and its Keystore key immediately. **Signing in to a different account** deletes the previous account's copy before the widget is told anyone is signed in. **Signing in with Remember me unticked** deletes it. A download still running at sign-out cannot re-create it (`data/PortalRepository.kt`) |
-| Not deleted when | The portal session merely expires. The copy stays, but the widget shows "Signed out" until you sign in again |
+| Where | `noBackupFilesDir/portal-cache/weekly_schedule.bin` and `exam_schedule.bin` — app-private storage that Android excludes from both cloud backup and device-to-device transfer |
+| Encryption | AES-256-GCM, with a key generated inside **Android Keystore** (`portal_cache_v1`) that cannot be exported. A copy taken to another device cannot be decrypted. A file that fails to decrypt is deleted, not trusted (`data/PortalCache.kt`) |
+| Whose data | Each file records a SHA-256 hash of the account's registration number (never the number itself) inside the encrypted payload (`data/CacheEnvelope.kt`); each model carries its own schema version |
+| Deleted when | **Signing out** deletes both files and their Keystore key immediately. **Signing in to a different account** deletes the previous account's copies before the widget is told anyone is signed in. **Signing in with Remember me unticked** deletes them. A download still running at sign-out cannot re-create either (`data/PortalRepository.kt`, `data/ExamScheduleRepository.kt`) |
+| Exam copy removal | Deleted only when a page carrying the exam-schedule heading parses with no rows; a redirect or unrecognised page is treated as inconclusive and never wipes a good copy. Also expires 14 days after the last exam date (`data/ExamScheduleRepository.kt`) |
+| Not deleted when | The portal session merely expires. The copies stay, but the widget shows "Signed out" until you sign in again |
 | Widget sign-in flag | `iulms_widget.xml` holds one true/false value and nothing else. It is cleared on sign-out and excluded from backups, so a restored phone never shows a signed-in widget |
 
 **What this does not protect against** is the same as for credentials (§5.3): on a rooted device, or one running software that can act as the app while the phone is unlocked, the key can be used. And the widget itself shows course names and rooms on the home screen, where anyone looking at the phone can read them — remove the widget if that matters to you.
 
 ### 5.5 What signing out clears — and what it does not
 
-**Clears:** session cookies (`Iulms.kt:189`), in-memory credentials (`Iulms.kt:190`), all in-memory academic state — results, schedules, attendance, transcript, vouchers, student name, error messages (`MainViewModel.kt:248-262`) — and, since `e773e2b`, the cached weekly schedule together with its Keystore key and the widget's signed-in flag (§5.4.1). The widget switches to "Signed out" straight away.
+**Clears:** session cookies (`Iulms.kt:189`), in-memory credentials (`Iulms.kt:190`), all in-memory academic state — results, schedules, attendance, transcript, vouchers, student name, error messages (`MainViewModel.kt:248-262`) — and, since `e773e2b`, the cached weekly schedule together with its Keystore key and the widget's signed-in flag (§5.4.1); the cached exam schedule goes with it. The widget switches to "Signed out" straight away.
 
 **Does NOT clear:** the encrypted saved credentials. `MainViewModel.kt` `logout()` contains no call to `store.clear()`. The code comment at `MainViewModel.kt:245-247` states this is deliberate: *"Signing out ends the network session, but remembered credentials remain encrypted on the device. Unchecking Remember me on a successful login removes them."*
 
@@ -430,20 +431,20 @@ Students are equally welcome to build from source and use the official portal. B
 
 ### 9.1 Simple answer for students
 
-Everything. The app has no content of its own. Every time you open a screen, it asks the portal for that page, right then, so the app is only as available as the portal is. The one exception is the home-screen widget: it shows the last weekly schedule the app saved (§5.4.1), which can be out of date until you open the app again.
+Everything. The app has no content of its own. Every time you open a screen, it asks the portal for that page, right then, so the app is only as available as the portal is. The exceptions are the home-screen widget and the Exam sub-tab, which can show the last weekly or exam schedule the app saved (§5.4.1); either copy can be out of date until you open the app again.
 
 ### 9.2 Technical detail
 
 | Behaviour | Implementation |
 |---|---|
 | Fetch strategy | On demand, per screen, per tab switch — `MainActivity.kt:492-494` refreshes when schedule is null |
-| Caching | **Weekly schedule only**, encrypted, for the widget (§5.4.1). No database and no HTTP cache (`OkHttpClient` is built with only a cookie jar) |
+| Caching | **Weekly and exam schedules**, encrypted, for the widget and the Exam sub-tab (§5.4.1). No database and no HTTP cache (`OkHttpClient` is built with only a cookie jar) |
 | Sync | **None.** No background sync, no push, no WorkManager job anywhere in the project |
 | Session expiry | Detected by `isLoggedIn()` returning false (`Iulms.kt:168`), then transparent re-login and retry, twice, via `getHtml` (`Iulms.kt:199-207`) |
 | Failures | Surfaced as a message in the UI; `screenLoadStates` tracks per-screen loading/error state (`MainViewModel.kt:57`) |
 | Update check | The only non-portal request, to GitHub (§5.7) |
 
-So "all data is pulled live from the portal" is **accurate**, but the word *live* is loose — it invites the inference of push updates or background sync, and there are none. The precise version: *"fetched from the portal each time you open a screen; only your weekly schedule is kept on the phone, encrypted, for the widget."*
+So "all data is pulled live from the portal" is **accurate**, but the word *live* is loose — it invites the inference of push updates or background sync, and there are none. The precise version: *"fetched from the portal each time you open a screen; only your weekly and exam schedules are kept on the phone, encrypted, for the widget and the Exam tab."*
 
 ### 9.3 Signing — current state and what would need to change
 
@@ -527,8 +528,8 @@ The phrase **"not concurrent with IULMS"** is ambiguous and is **not interpreted
 | **"credentials are never uploaded anywhere"** | **Inaccurate — highest priority** | `Iulms.kt:176-180` | They **are** transmitted to `iulms.edu.pk`. Replace with: *"sent only to the university portal, exactly as a browser does, and nowhere else."* |
 | "there is no central database to breach" | **Accurate but answers the wrong question** | §5.6 | It is true and it is beside the point. Add that the phone becomes the target instead, and disclose the in-memory copy and the sign-out behaviour. |
 | "never uploaded anywhere" + "no backend" used together | **Risky inference** | §6 | Never equate "no backend" with "no risk." List the four residual risks in §6.1. |
-| "It is also in sync with IULMS, since all data is pulled live from the portal." | **Mostly accurate, loosely worded** | §9.2 | "Live" implies push. Use: *"fetched from the portal each time you open a screen; only the weekly schedule is kept, encrypted, for the home-screen widget."* |
-| "The app doesn't store or sync anything separately." | **Incomplete** | §5.3, §5.4.1, §5.5 | With Remember me on it stores credentials and an encrypted copy of the weekly schedule; sign-out deletes the schedule but not the credentials. |
+| "It is also in sync with IULMS, since all data is pulled live from the portal." | **Mostly accurate, loosely worded** | §9.2 | "Live" implies push. Use: *"fetched from the portal each time you open a screen; only the weekly and exam schedules are kept, encrypted, for the widget and the Exam tab."* |
+| "The app doesn't store or sync anything separately." | **Incomplete** | §5.3, §5.4.1, §5.5 | With Remember me on it stores credentials and encrypted copies of the weekly and exam schedules; sign-out deletes the schedules but not the credentials. |
 | "The difference is convenience." | **Accurate and well-judged** | §2, §3 | Keep. Name the three non-portal features concretely. |
 | "share your result or transcript as an image" | **Accurate but incomplete** | `ShareAcademic.kt:36,65,103` | Add: the image contains your name. |
 | "track your degree progress" | **Accurate, needs a caveat** | `TranscriptAnalytics.kt:3` | It is completed credit hours against a hardcoded total of 136 — not an official eligibility assessment. |
@@ -594,7 +595,7 @@ Also removed from the README: the **Build passing** badge, which asserted a CI s
 >
 > That's what open source is actually for, and I'd genuinely rather you did that than install something I can't fully vouch for.
 >
-> **On whether it's worth using — you may be right that it isn't.** Every piece of data in it comes from IULMS. There is no new service here; the only thing kept offline is an encrypted copy of your weekly schedule for the home-screen widget. What it adds is a shorter path: it opens straight to your schedule instead of the portal home, skips the SIC pop-ups, and adds four things the portal doesn't have — a countdown to your current or next class, a home-screen widget for it, a degree-progress bar, and the ability to share a result, transcript, or schedule as an image. That's the whole list. I won't claim it replaces the portal, that it's innovative, or that it's bug-free; it depends entirely on the portal staying the same, and if IULMS changes, parts of it will break until I fix them.
+> **On whether it's worth using — you may be right that it isn't.** Every piece of data in it comes from IULMS. There is no new service here; the only things kept offline are encrypted copies of your weekly and exam schedules, for the home-screen widget and the Exam tab. What it adds is a shorter path: it opens straight to your schedule instead of the portal home, skips the SIC pop-ups, and adds four things the portal doesn't have — a countdown to your current or next class, a home-screen widget for it, a degree-progress bar, and the ability to share a result, transcript, or schedule as an image. That's the whole list. I won't claim it replaces the portal, that it's innovative, or that it's bug-free; it depends entirely on the portal staying the same, and if IULMS changes, parts of it will break until I fix them.
 >
 > One caveat on that sharing feature: the images include your **name**. Check before posting one publicly.
 >
@@ -640,7 +641,7 @@ Two things worth being explicit about. First, the honest position for a student 
 - `logout()` does **not** call `store.clear()` (`MainViewModel.kt:245-262`).
 - Plaintext credentials are held in `Iulms.kt:165` and `MainViewModel.kt:132,134`.
 - `FLAG_SECURE` appears nowhere in the codebase.
-- No database and no sync. The only cache is the encrypted weekly schedule for the widget: AES-256-GCM under a non-exportable Keystore key, in `noBackupFilesDir`, written only with Remember me on, deleted with its key on sign-out (`data/PortalCache.kt`, `data/PortalRepository.kt`; re-checked at `e773e2b`).
+- No database and no sync. The only caches are the encrypted weekly and exam schedules — for the widget and the Exam sub-tab: AES-256-GCM under a non-exportable Keystore key, in `noBackupFilesDir`, written only with Remember me on, deleted with the key on sign-out (`data/PortalCache.kt`, `data/PortalRepository.kt`, `data/ExamScheduleRepository.kt`; weekly path re-checked at `e773e2b`).
 - Two WebViews exist, both for voucher rendering (`VoucherDownload.kt:150`, `VoucherPrintActivity.kt:222`); neither is used for login.
 - The GitHub update check is automatic on login, throttled to 6 hours, and uses a separate cookie-less `OkHttpClient` (`MainActivity.kt:156-160`, `MainViewModel.kt:98-114`, `UpdateChecker.kt:27-41`).
 - Shared PNGs include the student's name (`ShareAcademic.kt:231`).
