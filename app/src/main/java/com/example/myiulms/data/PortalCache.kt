@@ -52,6 +52,12 @@ class PortalCache(context: Context) {
         }
     }
 
+    /** Deletes one cached file; a miss is not an error. */
+    fun delete(name: String) = synchronized(lock) {
+        AtomicFile(File(dir, name)).delete()
+        Unit
+    }
+
     /** Deletes every cached file and the key, so anything missed is unreadable. */
     fun wipe() = synchronized(lock) {
         dir.deleteRecursively()

@@ -511,7 +511,9 @@ private fun HomeScreen(
     LaunchedEffect(settledPage, vm.loggedIn) {
         if (!vm.loggedIn) return@LaunchedEffect
         when (settledPage) {
-            0 -> if (vm.examSchedule == null || vm.weeklySchedule == null) vm.loadSchedules()
+            0 -> if (!vm.schedulesSynced || vm.examSchedule == null || vm.weeklySchedule == null) {
+                vm.loadSchedules()
+            }
             1 -> if (vm.attendance == null) vm.loadAttendance()
             2 -> if (vm.examResult == null) vm.loadExamResult()
             3 -> if (vm.transcript == null) vm.loadTranscript()
@@ -643,6 +645,7 @@ private fun HomeScreen(
                         vm.examSchedule,
                         vm.weeklySchedule,
                         null,
+                        null,
                         vm.screenStateFor(SCHEDULE_PAGE),
                         onRetry = {},
                         onPullRefresh = {},
@@ -687,6 +690,12 @@ private fun HomeScreen(
                                     scheduleFreshnessNote(
                                         fetchedAtMillis = vm.weeklyScheduleUpdatedAt,
                                         fromCache = vm.weeklyScheduleFromCache,
+                                        syncing = pageState.loading,
+                                        nowMillis = System.currentTimeMillis()
+                                    ),
+                                    scheduleFreshnessNote(
+                                        fetchedAtMillis = vm.examScheduleUpdatedAt,
+                                        fromCache = vm.examScheduleFromCache,
                                         syncing = pageState.loading,
                                         nowMillis = System.currentTimeMillis()
                                     ),
@@ -1936,6 +1945,7 @@ private fun SchedulesScreen(
     examSchedule: ExamSchedule?,
     weeklySchedule: WeeklySchedule?,
     freshnessNote: String?,
+    examFreshnessNote: String?,
     screenState: ScreenLoadState,
     onRetry: () -> Unit,
     onPullRefresh: () -> Unit,
@@ -1998,7 +2008,7 @@ private fun SchedulesScreen(
                 subTabStateHolder.SaveableStateProvider("exam") {
                     Column {
                         // No day chips here, so the line sits under the sub-tab row.
-                        FreshnessLine(freshnessNote)
+                        FreshnessLine(examFreshnessNote)
                         ExamScheduleContent(
                             examSchedule,
                             screenState,

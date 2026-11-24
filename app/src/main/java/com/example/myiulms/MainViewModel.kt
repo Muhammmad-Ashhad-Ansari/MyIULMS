@@ -12,7 +12,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.myiulms.data.ExamScheduleRepository
 import com.example.myiulms.data.PortalRepository
+import com.example.myiulms.data.toModel
 import com.example.myiulms.ui.widget.NextClassWidgetSession
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
@@ -22,7 +24,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +47,8 @@ class MainViewModel(
     app: Application,
     private val client: IulmsClient,
     private val store: SecureStore,
-    private val portal: PortalRepository
+    private val portal: PortalRepository,
+    private val examRepo: ExamScheduleRepository
 ) : AndroidViewModel(app) {
 
     companion object {
@@ -54,7 +56,13 @@ class MainViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as MyIulmsApp
-                MainViewModel(app, app.container.client, app.container.secureStore, app.container.portal)
+                MainViewModel(
+                    app,
+                    app.container.client,
+                    app.container.secureStore,
+                    app.container.portal,
+                    app.container.examScheduleRepo
+                )
             }
         }
     }
@@ -150,6 +158,18 @@ class MainViewModel(
     var examResult by mutableStateOf<ExamResult?>(null)
         private set
     var examSchedule by mutableStateOf<ExamSchedule?>(null)
+        private set
+    /** When [examSchedule] was fetched; with [examScheduleFromCache], drives its "last updated" note. */
+    var examScheduleUpdatedAt by mutableStateOf<Long?>(null)
+        private set
+    var examScheduleFromCache by mutableStateOf(false)
+        private set
+    /**
+     * True once the Schedule tab has reached the portal in this session. A
+     * remembered session restores both timetable caches before sign-in, so the
+     * tab must still refresh online instead of treating them as already loaded.
+     */
+    var schedulesSynced by mutableStateOf(false)
         private set
     var weeklySchedule by mutableStateOf<WeeklySchedule?>(null)
         private set
@@ -298,14 +318,23 @@ class MainViewModel(
     }
 
     private suspend fun restoreSavedSchedule(username: String) {
-        val cached = runCatching { portal.cachedWeeklyScheduleFor(username) }.getOrNull() ?: return
-        if (weeklySchedule != null || loggedIn) {
+        val weekly = runCatching { portal.cachedWeeklyScheduleFor(username) }.getOrNull()
+        val exams = runCatching { examRepo.cachedExamScheduleFor(username) }.getOrNull()
+        if (weekly == null && exams == null) return
+        if (loggedIn) {
             // Sign-in already won; the Schedule tab's own load shows the cache.
             return
         }
-        weeklySchedule = cached.payload
-        weeklyScheduleUpdatedAt = cached.fetchedAt
-        weeklyScheduleFromCache = true
+        if (examSchedule == null && exams != null) {
+            examSchedule = exams.payload.toModel()
+            examScheduleUpdatedAt = exams.fetchedAt
+            examScheduleFromCache = true
+        }
+        if (weeklySchedule == null && weekly != null) {
+            weeklySchedule = weekly.payload
+            weeklyScheduleUpdatedAt = weekly.fetchedAt
+            weeklyScheduleFromCache = true
+        }
         offlineSession = true
     }
 
@@ -482,8 +511,11 @@ class MainViewModel(
                 savedPassword = null
             }
 
-            // Before loggedIn: the widget must never render another account's cache.
-            withContext(Dispatchers.IO) { portal.setActiveOwner(user, persist = remember) }
+            // Before loggedIn: neither cache may show another account's data.
+            withContext(Dispatchers.IO) {
+                portal.setActiveOwner(user, persist = remember)
+                examRepo.setActiveOwner(user, persist = remember)
+            }
             loggedIn = true
         } else {
             errorMsg = "Sign in failed. Check your registration number and password."
@@ -593,8 +625,9 @@ class MainViewModel(
         portalVerificationSheet = false
         portalVerifying = false
         automaticVerificationCycles = 0
-        // Portal cache bhi: agla account kisi aur ka schedule na dekhe.
+        // Portal caches bhi: agla account kisi aur ka schedule na dekhe.
         portal.clear()
+        examRepo.clear()
         errorMsg = null
         // loggedIn-setter: offlineSession=false + clearSessionState() — stale
         // schedule/attendance/transcript aur "last updated" sab gir jate hain,
@@ -613,8 +646,9 @@ class MainViewModel(
         challengedScreens.clear()
         pendingVerification = null
         examResult = null
-        examSchedule = null
+        clearExamSchedule()
         clearWeeklySchedule()
+        schedulesSynced = false
         attendance = null
         vouchers = null
         downloadingVoucherNumber = null
@@ -642,7 +676,25 @@ class MainViewModel(
     fun loadSchedules(showRefreshFeedback: Boolean = false) = launchScreenTask(0, showRefreshFeedback) {
         try {
             coroutineScope {
-                val exam = async(Dispatchers.IO) { parseExamSchedule(client.getHtml("/sic/examschedule.php")) }
+                // A broken exam response must not cancel the weekly fetch: hold
+                // the failure and rethrow once the exam fetch has finished.
+                var examFailure: Exception? = null
+                val examJob = launch {
+                    try {
+                        examRepo.examScheduleUpdates(loggedInUser).collect { update ->
+                            // Same rule as the weekly copy: the saved exam schedule
+                            // only fills an empty screen, never replaces a live one.
+                            if (update.fromCache && examSchedule != null) return@collect
+                            examSchedule = update.value
+                            examScheduleUpdatedAt = update.fetchedAt
+                            examScheduleFromCache = update.fromCache
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        examFailure = e
+                    }
+                }
                 portal.weeklyScheduleUpdates(loggedInUser).collect { update ->
                     // The saved copy only fills an empty screen; it never replaces
                     // data already on it.
@@ -651,14 +703,17 @@ class MainViewModel(
                     weeklyScheduleUpdatedAt = update.fetchedAt
                     weeklyScheduleFromCache = update.fromCache
                 }
-                examSchedule = exam.await()
+                examJob.join()
+                examFailure?.let { throw it }
             }
         } catch (e: EvaluationRequiredException) {
-            // The gate card only shows on an empty screen; a saved schedule must
-            // never hide it.
+            // The gate card only shows on an empty screen; saved data must never
+            // hide it. Disk caches stay: they are valid after the evaluation.
             clearWeeklySchedule()
+            clearExamSchedule()
             throw e
         }
+        schedulesSynced = true
         NextClassWidgetSession.onDataChanged(getApplication())
     }
 
@@ -666,6 +721,12 @@ class MainViewModel(
         weeklySchedule = null
         weeklyScheduleUpdatedAt = null
         weeklyScheduleFromCache = false
+    }
+
+    private fun clearExamSchedule() {
+        examSchedule = null
+        examScheduleUpdatedAt = null
+        examScheduleFromCache = false
     }
 
     fun loadAttendance(showRefreshFeedback: Boolean = false) = launchScreenTask(1, showRefreshFeedback) {
@@ -796,7 +857,7 @@ class MainViewModel(
         evaluationRequired = false
         errorMsg = null
         examResult = null
-        examSchedule = null
+        clearExamSchedule()
         clearWeeklySchedule()
         attendance = null
         vouchers = null

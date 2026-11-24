@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.work.Configuration
 import com.example.myiulms.alarms.ClassAlertWork
+import com.example.myiulms.data.ExamScheduleRepository
 import com.example.myiulms.data.PortalRepository
 
 /**
@@ -32,6 +33,12 @@ class AppContainer(app: Application) {
      * lock are shared by the app, the widget and the alarm receiver.
      */
     val portal: PortalRepository by lazy { PortalRepository(app) { client } }
+
+    /**
+     * Encrypted exam-schedule cache, in the same directory and under the same
+     * owner rules as [portal], so sign-out and account switches clear both.
+     */
+    val examScheduleRepo: ExamScheduleRepository by lazy { ExamScheduleRepository(app) { client } }
 }
 
 class MyIulmsApp : Application(), Configuration.Provider {

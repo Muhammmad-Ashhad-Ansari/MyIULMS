@@ -34,6 +34,20 @@ class CacheEnvelopeTest {
     }
 
     @Test
+    fun `another expected version reads as a miss`() {
+        val envelope = CacheEnvelope(CACHE_SCHEMA_VERSION, ownerHashOf("68669"), 42L, schedule)
+        val bytes = encodeEnvelope(WeeklySchedule.serializer(), envelope)
+
+        assertNull(
+            decodeEnvelope(WeeklySchedule.serializer(), bytes, expectedVersion = CACHE_SCHEMA_VERSION + 1)
+        )
+        assertEquals(
+            envelope,
+            decodeEnvelope(WeeklySchedule.serializer(), bytes, expectedVersion = CACHE_SCHEMA_VERSION)
+        )
+    }
+
+    @Test
     fun `garbage reads as a miss`() {
         assertNull(decodeEnvelope(WeeklySchedule.serializer(), "not json".toByteArray()))
     }

@@ -33,8 +33,16 @@ private val CacheJson = Json { ignoreUnknownKeys = true }
 fun <T> encodeEnvelope(payload: KSerializer<T>, envelope: CacheEnvelope<T>): ByteArray =
     CacheJson.encodeToString(CacheEnvelope.serializer(payload), envelope).toByteArray(Charsets.UTF_8)
 
-/** Null for anything unreadable or written by a different schema version. */
-fun <T> decodeEnvelope(payload: KSerializer<T>, bytes: ByteArray): CacheEnvelope<T>? =
+/**
+ * Null for anything unreadable or written by a different schema version.
+ * [expectedVersion] lets a second cached model carry its own version, so a
+ * shape change in one never invalidates the other.
+ */
+fun <T> decodeEnvelope(
+    payload: KSerializer<T>,
+    bytes: ByteArray,
+    expectedVersion: Int = CACHE_SCHEMA_VERSION
+): CacheEnvelope<T>? =
     runCatching {
         CacheJson.decodeFromString(CacheEnvelope.serializer(payload), bytes.toString(Charsets.UTF_8))
-    }.getOrNull()?.takeIf { it.schemaVersion == CACHE_SCHEMA_VERSION }
+    }.getOrNull()?.takeIf { it.schemaVersion == expectedVersion }
