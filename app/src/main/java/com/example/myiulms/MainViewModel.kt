@@ -12,8 +12,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.myiulms.data.CachedProfilePhoto
 import com.example.myiulms.data.ExamScheduleRepository
 import com.example.myiulms.data.PortalRepository
+import com.example.myiulms.data.ProfilePhotoRepository
+import com.example.myiulms.data.ProfilePhotoUnavailableException
+import com.example.myiulms.data.photoBytes
 import com.example.myiulms.data.toModel
 import com.example.myiulms.ui.widget.NextClassWidgetSession
 import androidx.lifecycle.ViewModelProvider
@@ -35,12 +39,25 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
-// Photo sirf memory mein rehti hai (README: "nothing is cached offline").
+// Photo comes from the encrypted cache when one exists (Remember me on) and
+// otherwise lives in memory only for the session.
 sealed interface PhotoState {
     data object Idle : PhotoState
     data object Loading : PhotoState
     data class Loaded(val photo: ImageBitmap) : PhotoState
-    data object Unavailable : PhotoState
+    data class Unavailable(val reason: PhotoUnavailableReason) : PhotoState
+}
+
+/** Why the top-bar flip has nothing to show, so the tap can explain itself. */
+enum class PhotoUnavailableReason {
+    /** The portal says this account has no uploaded picture. */
+    NoPhoto,
+
+    /** Nothing saved yet and the portal could not be reached. */
+    Offline,
+
+    /** The profile page was reached but could not be used. */
+    Failed
 }
 
 class MainViewModel(
@@ -48,7 +65,8 @@ class MainViewModel(
     private val client: IulmsClient,
     private val store: SecureStore,
     private val portal: PortalRepository,
-    private val examRepo: ExamScheduleRepository
+    private val examRepo: ExamScheduleRepository,
+    private val photoRepo: ProfilePhotoRepository
 ) : AndroidViewModel(app) {
 
     companion object {
@@ -61,7 +79,8 @@ class MainViewModel(
                     app.container.client,
                     app.container.secureStore,
                     app.container.portal,
-                    app.container.examScheduleRepo
+                    app.container.examScheduleRepo,
+                    app.container.profilePhotoRepo
                 )
             }
         }
@@ -261,6 +280,16 @@ class MainViewModel(
     private val _photoState = MutableStateFlow<PhotoState>(PhotoState.Idle)
     val photoState: StateFlow<PhotoState> = _photoState.asStateFlow()
     private var photoJob: Job? = null
+    /** Disk is read at most once per session; a cached photo then opens instantly. */
+    private var photoCacheChecked = false
+    /** At most one automatic fetch per session; a failed one may be retried by a tap. */
+    private var photoRefreshStarted = false
+    /**
+     * Why the last completed fetch had no photo. A default avatar writes no cache
+     * entry, so a repeat tap must repeat this instead of re-deriving "Offline"
+     * from an empty cache.
+     */
+    private var lastUnavailableReason: PhotoUnavailableReason? = null
 
     // savedUser "Remember me" off par null hota hai; Reg ID ko yeh chahiye.
     private var loggedInUser: String? = null
@@ -515,6 +544,7 @@ class MainViewModel(
             withContext(Dispatchers.IO) {
                 portal.setActiveOwner(user, persist = remember)
                 examRepo.setActiveOwner(user, persist = remember)
+                photoRepo.setActiveOwner(user, persist = remember)
             }
             loggedIn = true
         } else {
@@ -628,6 +658,7 @@ class MainViewModel(
         // Portal caches bhi: agla account kisi aur ka schedule na dekhe.
         portal.clear()
         examRepo.clear()
+        photoRepo.clear()
         errorMsg = null
         // loggedIn-setter: offlineSession=false + clearSessionState() — stale
         // schedule/attendance/transcript aur "last updated" sab gir jate hain,
@@ -898,26 +929,97 @@ class MainViewModel(
         val state = _photoState.value
         if (state is PhotoState.Loading || state is PhotoState.Loaded) return
         val moodleUserId = _studentIdentity.value?.moodleUserId
-        if (moodleUserId == null) {
-            _photoState.value = PhotoState.Unavailable
+        // A cached offline session never reaches the signed-in branch below, so
+        // loggedInUser stays null there; the remembered account still owns the cache.
+        val username = loggedInUser ?: savedUser
+        if (username == null) {
+            showPhotoUnavailable(PhotoUnavailableReason.NoPhoto)
             return
         }
 
         _photoState.value = PhotoState.Loading
         photoJob = sessionScope.launch {
-            val bitmap = client.getProfilePhoto(moodleUserId)?.let { bytes ->
-                withContext(Dispatchers.Default) { decodeStudentPhoto(bytes) }
+            // Disk first: a saved photo flips without waiting on the portal.
+            val cached = if (photoCacheChecked) {
+                null
+            } else {
+                photoCacheChecked = true
+                runCatching { photoRepo.cachedPhotoFor(username) }.getOrNull()
             }
-            _photoState.value = bitmap
-                ?.let { PhotoState.Loaded(it.asImageBitmap()) }
-                ?: PhotoState.Unavailable
+            // A cached offline session hasn't parsed the identity yet; the saved
+            // photo is owner-scoped, so it is still this student's.
+            val cachedPayload = cached?.payload
+                ?.takeIf { moodleUserId == null || it.moodleUserId == moodleUserId }
+            val cachedPhoto = cachedPayload?.photoBytes()?.let { bytes ->
+                withContext(Dispatchers.Default) { decodeStudentPhoto(bytes) }
+            }?.asImageBitmap()
+            if (cachedPhoto != null) showPhoto(cachedPhoto)
+
+            if (moodleUserId == null) {
+                // Nothing to refresh against; the saved photo above is all there is.
+                if (cachedPhoto == null) {
+                    showPhotoUnavailable(
+                        if (offlineSession) PhotoUnavailableReason.Offline else PhotoUnavailableReason.Failed
+                    )
+                }
+                return@launch
+            }
+
+            if (photoRefreshStarted) {
+                if (cachedPhoto == null) {
+                    showPhotoUnavailable(repeatPhotoUnavailableReason(lastUnavailableReason, cachedPayload))
+                }
+                return@launch
+            }
+            photoRefreshStarted = true
+
+            try {
+                val bytes = photoRepo.refreshPhoto(username, moodleUserId)
+                val bitmap = bytes?.let { image ->
+                    withContext(Dispatchers.Default) { decodeStudentPhoto(image) }
+                }?.asImageBitmap()
+                if (bitmap != null) {
+                    showPhoto(bitmap)
+                } else {
+                    showPhotoUnavailable(PhotoUnavailableReason.NoPhoto)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProfilePhotoUnavailableException) {
+                // The portal answered but had no usable picture, so this is not
+                // a connectivity problem; say what actually happened.
+                photoRefreshStarted = false
+                if (cachedPhoto == null) {
+                    showPhotoUnavailable(PhotoUnavailableReason.Failed)
+                }
+            } catch (_: Exception) {
+                // Keep a saved photo on screen; retry only on the next explicit
+                // tap, never in the background by itself.
+                photoRefreshStarted = false
+                if (cachedPhoto == null) {
+                    showPhotoUnavailable(cachedUnavailableReason(cachedPayload))
+                }
+            }
         }
+    }
+
+    private fun showPhoto(photo: ImageBitmap) {
+        lastUnavailableReason = null
+        _photoState.value = PhotoState.Loaded(photo)
+    }
+
+    private fun showPhotoUnavailable(reason: PhotoUnavailableReason) {
+        lastUnavailableReason = reason
+        _photoState.value = PhotoState.Unavailable(reason)
     }
 
     // Cancel zaroori hai: warna in-flight fetch logout ke baad photo wapas likh deta.
     private fun resetStudentPhoto() {
         photoJob?.cancel()
         photoJob = null
+        photoCacheChecked = false
+        photoRefreshStarted = false
+        lastUnavailableReason = null
         _photoState.value = PhotoState.Idle
     }
 
@@ -1021,3 +1123,22 @@ internal fun screenStateError(message: String): ScreenLoadState =
 
 internal fun screenStateGate(): ScreenLoadState =
     ScreenLoadState(loading = false, error = null, portalActionRequired = true)
+
+// ---------------- Profile-photo tap outcome (pure, unit-tested) ----------------
+
+internal fun cachedUnavailableReason(cached: CachedProfilePhoto?): PhotoUnavailableReason =
+    if (cached == null || cached.photoBase64 != null) {
+        PhotoUnavailableReason.Offline
+    } else {
+        PhotoUnavailableReason.NoPhoto
+    }
+
+/**
+ * A repeat tap repeats the last confirmed outcome. Deriving from the cache is
+ * only for a tap whose fetch hasn't concluded; a confirmed default avatar writes
+ * no cache entry, so the empty cache would misreport it as "Offline".
+ */
+internal fun repeatPhotoUnavailableReason(
+    lastConfirmed: PhotoUnavailableReason?,
+    cached: CachedProfilePhoto?
+): PhotoUnavailableReason = lastConfirmed ?: cachedUnavailableReason(cached)

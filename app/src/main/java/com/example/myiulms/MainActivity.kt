@@ -559,7 +559,10 @@ private fun HomeScreen(
                     studentName = vm.studentName,
                     rememberMe = vm.rememberMe,
                     snackbarHostState = snackbarHostState,
-                    gpaTitle = gpaTitle
+                    gpaTitle = gpaTitle,
+                    photoState = vm.photoState.collectAsState().value,
+                    photoOwnerKey = vm.studentIdentity.collectAsState().value?.moodleUserId,
+                    onAvatarClick = vm::loadStudentPhoto
                 )
             },
             bottomBar = {
@@ -1232,7 +1235,12 @@ private fun PortalTopBar(
     /** The Scaffold's host, so hints sit above the floating navigation bar. */
     snackbarHostState: SnackbarHostState,
     /** Shown in place of the name while a GPA card is scrolled away; null = name. */
-    gpaTitle: String? = null
+    gpaTitle: String? = null,
+    /** The logo's hidden second face; loaded only after a tap. */
+    photoState: PhotoState = PhotoState.Idle,
+    /** Moodle id the photo belongs to; a change snaps the flip back to the logo. */
+    photoOwnerKey: String? = null,
+    onAvatarClick: () -> Unit = {}
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     // A second menu at the same anchor, opened from the overflow menu's
@@ -1242,13 +1250,11 @@ private fun PortalTopBar(
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(R.drawable.myiulms_app_icon),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(AppRadius.Small)),
-                    contentScale = ContentScale.Fit
+                TopBarAvatarFlip(
+                    photoState = photoState,
+                    photoOwnerKey = photoOwnerKey,
+                    onAvatarClick = onAvatarClick,
+                    snackbarHostState = snackbarHostState
                 )
                 Spacer(Modifier.width(AppSpacing.Md))
                 // Name and subtitle normally; the GPA once the tab's GPA card
@@ -1353,6 +1359,147 @@ private fun PortalTopBar(
             containerColor = MaterialTheme.colorScheme.background
         )
     )
+}
+
+/**
+ * The app logo on the top bar, with the student's IULMS photo as a hidden
+ * second face. A tap loads the photo (the first tap of a session) and flips;
+ * a tap on the photo flips back. Only a real uploaded photo is ever shown:
+ * when the portal has none, or it cannot be reached and nothing is saved, the
+ * logo stays put and a snackbar says why instead of flipping to a silhouette.
+ *
+ * The rotation lives in a graphicsLayer, so the animation never recomposes
+ * the bar; only the face swap at 90° invalidates the composition, via
+ * derivedStateOf.
+ */
+@Composable
+private fun TopBarAvatarFlip(
+    photoState: PhotoState,
+    photoOwnerKey: String?,
+    onAvatarClick: () -> Unit,
+    snackbarHostState: SnackbarHostState
+) {
+    val density = LocalDensity.current.density
+    val scope = rememberCoroutineScope()
+    val rotation = remember { Animatable(0f) }
+    // A tap made before the photo had loaded flips as soon as it arrives.
+    var awaitingFlip by remember { mutableStateOf(false) }
+    val showPhoto by remember { derivedStateOf { rotation.value > 90f } }
+    val photo = (photoState as? PhotoState.Loaded)?.photo
+
+    // A different student starts on the logo: their photo must never show for
+    // even one frame on the next student's session.
+    LaunchedEffect(photoOwnerKey) {
+        awaitingFlip = false
+        if (rotation.value != 0f) rotation.snapTo(0f)
+    }
+    LaunchedEffect(photoState) {
+        when (val state = photoState) {
+            is PhotoState.Loaded -> if (awaitingFlip) {
+                awaitingFlip = false
+                rotation.animateTo(180f, tween(AVATAR_FLIP_MILLIS, easing = FastOutSlowInEasing))
+            }
+            is PhotoState.Unavailable -> {
+                val explain = awaitingFlip
+                awaitingFlip = false
+                // The photo is gone (or never arrived) while it may be showing.
+                if (rotation.value != 0f) {
+                    rotation.animateTo(0f, tween(AVATAR_FLIP_MILLIS, easing = FastOutSlowInEasing))
+                }
+                if (explain) {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(photoUnavailableMessage(state.reason))
+                }
+            }
+            PhotoState.Loading -> Unit
+            PhotoState.Idle -> {
+                awaitingFlip = false
+                if (rotation.value != 0f) rotation.snapTo(0f)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(AppRadius.Small))
+            .clickable(
+                role = Role.Button,
+                onClickLabel = when {
+                    showPhoto -> "Show app logo"
+                    photo != null -> "Show profile photo"
+                    else -> "Load profile photo"
+                }
+            ) {
+                when (val state = photoState) {
+                    is PhotoState.Loaded -> scope.launch {
+                        rotation.animateTo(
+                            if (rotation.value > 90f) 0f else 180f,
+                            tween(AVATAR_FLIP_MILLIS, easing = FastOutSlowInEasing)
+                        )
+                    }
+                    is PhotoState.Unavailable -> {
+                        // Say why now; the same tap still asks for a retry.
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(photoUnavailableMessage(state.reason))
+                        }
+                        onAvatarClick()
+                    }
+                    PhotoState.Loading -> awaitingFlip = true
+                    PhotoState.Idle -> {
+                        awaitingFlip = true
+                        onAvatarClick()
+                    }
+                }
+            }
+            .semantics {
+                contentDescription = if (showPhoto && photo != null) {
+                    "Student profile photo"
+                } else {
+                    "App logo"
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(AppRadius.Small))
+                .graphicsLayer {
+                    rotationY = rotation.value
+                    cameraDistance = 12f * density
+                }
+        ) {
+            if (showPhoto && photo != null) {
+                Image(
+                    bitmap = photo,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Pre-rotated so the photo faces the viewer when the
+                        // badge is at 180°, not mirrored.
+                        .graphicsLayer { rotationY = 180f },
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.myiulms_app_icon),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            }
+        }
+    }
+}
+
+private const val AVATAR_FLIP_MILLIS = 420
+
+private fun photoUnavailableMessage(reason: PhotoUnavailableReason): String = when (reason) {
+    PhotoUnavailableReason.NoPhoto -> "No IULMS profile photo to show."
+    PhotoUnavailableReason.Offline -> "Connect to IULMS once to save your profile photo."
+    PhotoUnavailableReason.Failed -> "Couldn't load your profile photo."
 }
 
 /**

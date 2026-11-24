@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import com.example.myiulms.alarms.ClassAlertWork
 import com.example.myiulms.data.ExamScheduleRepository
 import com.example.myiulms.data.PortalRepository
+import com.example.myiulms.data.ProfilePhotoRepository
 
 /**
  * The app's shared dependencies, one instance each per process.
@@ -39,6 +40,12 @@ class AppContainer(app: Application) {
      * owner rules as [portal], so sign-out and account switches clear both.
      */
     val examScheduleRepo: ExamScheduleRepository by lazy { ExamScheduleRepository(app) { client } }
+
+    /**
+     * Encrypted profile picture for the top-bar flip, in the same directory and
+     * under the same owner rules as the schedules.
+     */
+    val profilePhotoRepo: ProfilePhotoRepository by lazy { ProfilePhotoRepository(app) { client } }
 }
 
 class MyIulmsApp : Application(), Configuration.Provider {
