@@ -2760,21 +2760,29 @@ private fun WeeklyScheduleContent(
         /**
          * Scroll-driven chip highlight.
          *
-         * Reads the visible keys, so the day that owns the most visible rows
-         * wins; a partially visible next day cannot steal the chip early the way
-         * `firstVisibleItemIndex` alone would. Structural rows contribute
-         * nothing, which is why a viewport still showing the heading/chips/focus
-         * card resolves to `null` and leaves the selection alone.
+         * Reads the pinned day header and the visible rows: while a day's
+         * sticky label sits at the top edge its day owns the chip, so a short
+         * single-class day keeps the highlight for its whole section instead
+         * of being outvoted by a taller neighbour's cards. With no pinned
+         * header (still above the first group, or a list shorter than the
+         * viewport) the day with the most on-screen pixels wins. At the end of
+         * the list the trailing day takes the chip, since its header can no
+         * longer climb to the top edge.
          *
-         * This observer only ever writes `selectedDay` — it never scrolls, or it
-         * would fight the finger that is currently driving the list.
+         * This observer only ever writes `selectedDay` — it never scrolls, or
+         * it would fight the finger that is currently driving the list.
          */
         val dominantDay by remember(groups, classDays) {
             derivedStateOf {
+                val layout = listState.layoutInfo
                 dominantDay(
-                    visibleKeys = listState.layoutInfo.visibleItemsInfo.map { it.key },
+                    visibleRows = layout.visibleItemsInfo.map {
+                        VisibleScheduleRow(key = it.key, offset = it.offset, size = it.size)
+                    },
                     groups = groups,
-                    classDays = classDays
+                    classDays = classDays,
+                    viewportStart = layout.viewportStartOffset,
+                    viewportEnd = layout.viewportEndOffset
                 )
             }
         }
@@ -2928,33 +2936,96 @@ internal fun rowForKey(
 }
 
 /**
- * Day owning the most visible rows, or `null` when only structural rows show.
+ * One visible list item, in the units the highlight rule needs.
  *
- * Counting rows rather than picking `firstVisibleItemIndex` is deliberate: the
- * index alone flips as soon as the previous day's last card leaves, and it
- * needs a reverse map back to a day name that varies per week. Weighting by
- * visible rows instead means the chip only moves when the viewport has actually
- * committed to the next day. Ties resolve to the earliest day in [visibleRows]
- * because [LinkedHashMap] preserves insertion order and `maxByOrNull` keeps the
- * first maximum.
+ * [offset] is measured from the viewport start (the same space as
+ * `LazyListLayoutInfo.viewportStartOffset`) and [size] is the laid-out pixel
+ * height. A sticky day label is reported at the top edge while pinned and at
+ * a negative offset while the next label pushes it out.
+ */
+internal data class VisibleScheduleRow(
+    val key: Any,
+    val offset: Int,
+    val size: Int
+)
+
+/**
+ * Day owning the viewport, or `null` when only structural rows show.
+ *
+ * The pinned day label decides: while a header sits at the top edge its day
+ * keeps the chip, even when the next day's taller cards fill more pixels.
+ * That is what gives a one-class day — only a label and a card — the same
+ * highlight window as a five-class neighbour; counting rows alone silently
+ * skipped it.
+ *
+ * One exception: once the list is scrolled to its end, the trailing day owns
+ * the chip. The last group's header can only pin if there is content below it
+ * to scroll, so on a timetable whose final group is taller than the viewport
+ * the second-to-last header stays pinned forever and the last day would never
+ * light up. The end is detected from the last visible row fitting inside the
+ * viewport, i.e. the scroll is clamped.
+ *
+ * With no pinned header (still above the first group, or a list shorter than
+ * the viewport) the day with the most visible pixels wins, so a day that fills
+ * the frame still takes over. Clipped items contribute only the pixels
+ * actually on screen; zero-height rows contribute nothing. Ties resolve to the
+ * earliest day in list order because [LinkedHashMap] preserves insertion order
+ * and `maxByOrNull` keeps the first maximum.
  */
 internal fun dominantDay(
-    visibleKeys: List<Any>,
+    visibleRows: List<VisibleScheduleRow>,
     groups: Map<String, List<WeeklyScheduleEntry>>,
-    classDays: Set<String>
+    classDays: Set<String>,
+    viewportStart: Int,
+    viewportEnd: Int
 ): String? {
-    val weightByDay = LinkedHashMap<String, Int>()
-    visibleKeys.forEach { key ->
-        when (val row = rowForKey(key, groups)) {
-            is ScheduleRow.DayLabel -> weightByDay.merge(row.day, 1, Int::plus)
-            is ScheduleRow.EntryCard -> weightByDay.merge(row.day, 1, Int::plus)
+    fun VisibleScheduleRow.visibleHeight(): Int =
+        (minOf(offset + size, viewportEnd) - maxOf(offset, viewportStart)).coerceAtLeast(0)
+
+    val rowsByDay = LinkedHashMap<String, MutableList<VisibleScheduleRow>>()
+    visibleRows.forEach { visible ->
+        when (val row = rowForKey(visible.key, groups)) {
+            is ScheduleRow.DayLabel -> rowsByDay.getOrPut(row.day) { mutableListOf() } += visible
+            is ScheduleRow.EntryCard -> rowsByDay.getOrPut(row.day) { mutableListOf() } += visible
             else -> Unit // structural rows own no day
         }
     }
-    return weightByDay
-        .filterKeys { it in classDays }
-        .maxByOrNull { it.value }
+
+    val pinnedLabelOffset = { day: String ->
+        rowsByDay[day]
+            ?.firstOrNull { it.key == dayLabelKey(day) }
+            ?.offset
+            ?.takeIf { it <= viewportStart }
+    }
+
+    val pinnedDay = rowsByDay.entries
+        .filter { (day, rows) ->
+            day in classDays &&
+                pinnedLabelOffset(day) != null &&
+                rows.sumOf { it.visibleHeight() } > 0
+        }
+        .maxByOrNull { (day, _) -> pinnedLabelOffset(day) ?: Int.MIN_VALUE }
         ?.key
+
+    val lastVisibleDay = rowsByDay.entries
+        .lastOrNull { (day, rows) -> day in classDays && rows.sumOf { it.visibleHeight() } > 0 }
+        ?.key
+
+    // Last row fully inside the viewport means the scroll is clamped at the
+    // end of the content, so no later day header can ever reach the top edge.
+    val atEnd = visibleRows.lastOrNull()?.let { it.offset + it.size <= viewportEnd } == true
+
+    if (pinnedDay != null) {
+        if (atEnd && lastVisibleDay != null) return lastVisibleDay
+        return pinnedDay
+    }
+
+    return rowsByDay.entries
+        .filter { (day, _) -> day in classDays }
+        .map { (day, rows) -> day to rows.sumOf { it.visibleHeight() } }
+        .maxByOrNull { (_, height) -> height }
+        ?.takeIf { (_, height) -> height > 0 }
+        ?.first
 }
 
 /**

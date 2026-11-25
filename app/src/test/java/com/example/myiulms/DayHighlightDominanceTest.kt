@@ -10,13 +10,17 @@ import org.junit.Test
  * This logic runs inside a scroll callback on every frame the list moves, and
  * its only visible symptom is a chip that highlights the wrong day — which
  * looks identical to the highlight simply not working. Keeping it as a pure
- * function over visible keys means the arithmetic is pinned here rather than
+ * function over visible rows means the arithmetic is pinned here rather than
  * discovered by flicking the list on a device.
  *
- * The keys fed in are exactly what `LazyList` reports in
- * `layoutInfo.visibleItemsInfo`, i.e. the same literals the list body emits.
+ * Rows carry the geometry `LazyList` reports — offset from the viewport start
+ * and laid-out pixel height — because dominance weighs the pinned day header
+ * and on-screen coverage rather than raw row count.
  */
 class DayHighlightDominanceTest {
+
+    private val labelHeight = 100
+    private val cardHeight = 250
 
     private fun entry(day: String, courseCode: String) = WeeklyScheduleEntry(
         day = day,
@@ -34,73 +38,137 @@ class DayHighlightDominanceTest {
             (0 until count).map { entry(day, "$day-$it") }
         }
 
-    /** Visible keys for one day label followed by [cardCount] of its cards. */
-    private fun dayKeys(day: String, cardCount: Int): List<Any> =
+    private fun labelRow(day: String, offset: Int): VisibleScheduleRow =
+        VisibleScheduleRow(dayLabelKey(day), offset, labelHeight)
+
+    private fun cardRow(day: String, index: Int, offset: Int): VisibleScheduleRow =
+        VisibleScheduleRow(entryKey(day, entry(day, "$day-$index")), offset, cardHeight)
+
+    /** A whole day group laid out from [start]: label first, then its cards. */
+    private fun dayRows(day: String, start: Int, cards: Int): List<VisibleScheduleRow> =
         buildList {
-            add(dayLabelKey(day))
-            repeat(cardCount) { add(entryKey(day, entry(day, "$day-$it"))) }
+            add(labelRow(day, start))
+            var y = start + labelHeight
+            repeat(cards) { index ->
+                add(cardRow(day, index, y))
+                y += cardHeight
+            }
         }
 
-    private val structural = listOf(
-        ITEM_KEY_HEADING,
-        ITEM_KEY_DAY_CHIPS,
-        ITEM_KEY_DASHBOARD
-    )
+    private fun dominant(
+        rows: List<VisibleScheduleRow>,
+        groups: Map<String, List<WeeklyScheduleEntry>>,
+        classDays: Set<String>,
+        end: Int
+    ): String? = dominantDay(rows, groups, classDays, viewportStart = 0, viewportEnd = end)
 
     // --- Fixture 1: first day ------------------------------------------------
 
     @Test
     fun `first day of the week resolves to itself when its group fills the viewport`() {
         val groups = groups("MON" to 2)
-        val visible = structural + dayKeys("MON", cardCount = 2)
+        val rows = dayRows("MON", start = 0, cards = 2)
 
-        assertEquals("MON", dominantDay(visible, groups, classDays = setOf("MON")))
+        assertEquals("MON", dominant(rows, groups, setOf("MON"), end = 600))
     }
 
     @Test
     fun `the first day wins over a leading day label alone`() {
-        // Mid-fling off the top of the list: MON's label is leaving the screen
-        // while its first card is arriving. One visible row beats zero.
+        // Mid-fling off the top of the list: MON's label is leaving while its
+        // first card is arriving. A partly pushed header still owns the chip.
         val groups = groups("MON" to 3)
-        val visible = structural + dayKeys("MON", cardCount = 1)
+        val rows = listOf(
+            labelRow("MON", offset = -40),
+            cardRow("MON", 0, offset = 60)
+        )
 
-        assertEquals("MON", dominantDay(visible, groups, classDays = setOf("MON")))
+        assertEquals("MON", dominant(rows, groups, setOf("MON"), end = 400))
     }
 
     // --- Fixture 2: middle day ----------------------------------------------
 
     @Test
-    fun `middle day wins once its cards outnumber the previous day's remainder`() {
-        // MON 3 cards(3), TUE 2 cards(2), WED 4 cards(4) -> WED dominates.
-        val groups = groups("MON" to 3, "TUE" to 2, "WED" to 4)
-        val classDays = setOf("MON", "TUE", "WED")
+    fun `a single-class day keeps the chip while its header is pinned`() {
+        // THU has one class, FRI has three, and FRI covers more pixels. The
+        // pinned THU header still owns the section; counting rows used to skip
+        // THU entirely and jump straight to FRI. FRI's last card runs past the
+        // viewport end, so this is mid-list, not the end-of-list case.
+        val groups = groups("WED" to 2, "THU" to 1, "FRI" to 3)
+        val classDays = setOf("WED", "THU", "FRI")
 
-        val visible = buildList {
-            repeat(3) { add(entryKey("MON", entry("MON", "MON-$it"))) }
-            add(dayLabelKey("TUE"))
-            repeat(2) { add(entryKey("TUE", entry("TUE", "TUE-$it"))) }
-            add(dayLabelKey("WED"))
-            repeat(4) { add(entryKey("WED", entry("WED", "WED-$it"))) }
+        val rows = buildList {
+            add(cardRow("WED", 1, offset = -150))
+            add(labelRow("THU", offset = 0))
+            add(cardRow("THU", 0, offset = 100))
+            add(labelRow("FRI", offset = 350))
+            var y = 450
+            repeat(3) { index ->
+                add(cardRow("FRI", index, y))
+                y += cardHeight
+            }
         }
 
-        assertEquals("WED", dominantDay(visible, groups, classDays))
+        assertEquals("THU", dominant(rows, groups, classDays, end = 1100))
     }
 
     @Test
-    fun `a tie resolves to the earlier day so the highlight never oscillates`() {
-        // Exactly balanced viewport. MON shows 2 cards; TUE shows its label
-        // plus 1 card = 2 rows. If the tie-break were not stable the chip would
-        // flicker between the two days on sub-pixel scroll jitter.
+    fun `a two-row day between three-row neighbours wins when it covers the open viewport`() {
+        // No header has pinned yet, so pixels decide: THU's label and card are
+        // 350px on screen, while WED is a sliver and only FRI's header and the
+        // top of its first card are inside the frame.
+        val groups = groups("WED" to 3, "THU" to 1, "FRI" to 3)
+        val classDays = setOf("WED", "THU", "FRI")
+
+        val rows = buildList {
+            add(cardRow("WED", 2, offset = -150))
+            add(labelRow("THU", offset = 100))
+            add(cardRow("THU", 0, offset = 200))
+            add(labelRow("FRI", offset = 450))
+            add(cardRow("FRI", 0, offset = 550))
+        }
+
+        assertEquals("THU", dominant(rows, groups, classDays, end = 600))
+    }
+
+    @Test
+    fun `a tie in an open viewport resolves to the earlier day so the highlight never oscillates`() {
+        // Exactly balanced coverage with no pinned header. If the tie-break
+        // were not stable the chip would flicker between the two days on
+        // sub-pixel scroll jitter.
         val groups = groups("MON" to 2, "TUE" to 2)
         val classDays = setOf("MON", "TUE")
 
-        val visible = buildList {
-            repeat(2) { add(entryKey("MON", entry("MON", "MON-$it"))) }
-            add(dayLabelKey("TUE"))
-            add(entryKey("TUE", entry("TUE", "TUE-0")))
+        val rows = buildList {
+            add(labelRow("MON", offset = 100))
+            add(cardRow("MON", 0, offset = 200))
+            add(labelRow("TUE", offset = 450))
+            add(cardRow("TUE", 0, offset = 550))
         }
 
-        assertEquals("MON", dominantDay(visible, groups, classDays))
+        assertEquals("MON", dominant(rows, groups, classDays, end = 1000))
+    }
+
+    @Test
+    fun `zero-height rows never win the highlight`() {
+        // A pinned label that measures nothing (or a day whose rows all
+        // collapse) must not starve a day that is actually on screen.
+        val groups = groups("THU" to 1, "FRI" to 1)
+        val classDays = setOf("THU", "FRI")
+
+        val rows = listOf(
+            VisibleScheduleRow(dayLabelKey("THU"), 0, 0),
+            VisibleScheduleRow(entryKey("THU", entry("THU", "THU-0")), 0, 0),
+            labelRow("FRI", offset = 100),
+            cardRow("FRI", 0, offset = 200)
+        )
+
+        assertEquals("FRI", dominant(rows, groups, classDays, end = 600))
+
+        val allZero = listOf(
+            VisibleScheduleRow(dayLabelKey("THU"), 0, 0),
+            VisibleScheduleRow(entryKey("THU", entry("THU", "THU-0")), 0, 0)
+        )
+        assertNull(dominant(allZero, groups, classDays, end = 600))
     }
 
     // --- Fixture 3: last day ------------------------------------------------
@@ -110,30 +178,59 @@ class DayHighlightDominanceTest {
         val groups = groups("SAT" to 2, "SUN" to 3)
         val classDays = setOf("SAT", "SUN")
 
-        val visible = buildList {
-            add(entryKey("SAT", entry("SAT", "SAT-0")))
-            add(dayLabelKey("SUN"))
-            repeat(3) { add(entryKey("SUN", entry("SUN", "SUN-$it"))) }
+        val rows = buildList {
+            add(cardRow("SAT", 1, offset = -200))
+            add(labelRow("SUN", offset = 0))
+            var y = labelHeight
+            repeat(3) { index ->
+                add(cardRow("SUN", index, y))
+                y += cardHeight
+            }
         }
 
-        assertEquals("SUN", dominantDay(visible, groups, classDays))
+        assertEquals("SUN", dominant(rows, groups, classDays, end = 1000))
     }
 
     @Test
-    fun `a trailing day with a single card still takes the highlight`() {
-        // SUN has one class only: its label plus one card is 2 rows, beating
-        // SAT's single trailing card. Weighting by rows, not by index, keeps a
-        // one-class day reachable by scroll instead of being skipped over.
+    fun `at the end of the list the trailing day takes the chip from a pinned header`() {
+        // Real bottom of a timetable whose last group is taller than the
+        // viewport: FRI's header is still pinned at the top, but the last SAT
+        // card fits inside the viewport, so SAT's header can never reach the
+        // top edge. Without this the last day would be unreachable by scroll.
+        val groups = groups("FRI" to 4, "SAT" to 4)
+        val classDays = setOf("FRI", "SAT")
+
+        val rows = buildList {
+            add(labelRow("FRI", offset = 0))
+            add(cardRow("FRI", 3, offset = 100))
+            add(labelRow("SAT", offset = 400))
+            var y = 500
+            repeat(4) { index ->
+                add(cardRow("SAT", index, y))
+                y += cardHeight
+            }
+        }
+
+        assertEquals("SAT", dominant(rows, groups, classDays, end = 1700))
+        // Mid-list, with FRI's card still clipped and more content below, the
+        // pinned header keeps the chip.
+        assertEquals("FRI", dominant(rows, groups, classDays, end = 1200))
+    }
+
+    @Test
+    fun `a trailing single-class day takes the highlight when it covers the open viewport`() {
+        // No header is pinned yet: SAT's last card is a sliver while SUN's
+        // label and card fill most of the frame, so a one-class day still wins.
         val groups = groups("SAT" to 5, "SUN" to 1)
         val classDays = setOf("SAT", "SUN")
 
-        val visible = buildList {
-            add(entryKey("SAT", entry("SAT", "SAT-4")))
-            add(dayLabelKey("SUN"))
-            add(entryKey("SUN", entry("SUN", "SUN-0")))
-        }
+        val rows = listOf(
+            cardRow("SAT", 4, offset = -200),
+            labelRow("SUN", offset = 100),
+            cardRow("SUN", 0, offset = 200)
+        )
 
-        assertEquals("SUN", dominantDay(visible, groups, classDays))
+        assertEquals("SUN", dominant(rows, groups, classDays, end = 500))
     }
 
     // --- Fixture 4: gap day -------------------------------------------------
@@ -141,18 +238,18 @@ class DayHighlightDominanceTest {
     @Test
     fun `a week with missing days highlights across the gap`() {
         // Portal returned only WED and FRI. TUE and THU emit no rows at all, and
-        // the jump must not reset or stall the highlight. WED's label has
-        // already scrolled off, leaving 2 rows; FRI shows its label plus 2.
+        // the jump must not reset or stall the highlight.
         val groups = groups("WED" to 2, "FRI" to 3)
         val classDays = setOf("WED", "FRI")
 
-        val visible = buildList {
-            repeat(2) { add(entryKey("WED", entry("WED", "WED-$it"))) }
-            add(dayLabelKey("FRI"))
-            repeat(2) { add(entryKey("FRI", entry("FRI", "FRI-$it"))) }
+        val rows = buildList {
+            add(cardRow("WED", 1, offset = -150))
+            add(labelRow("FRI", offset = 100))
+            add(cardRow("FRI", 0, offset = 200))
+            add(cardRow("FRI", 1, offset = 450))
         }
 
-        assertEquals("FRI", dominantDay(visible, groups, classDays))
+        assertEquals("FRI", dominant(rows, groups, classDays, end = 800))
     }
 
     @Test
@@ -162,18 +259,25 @@ class DayHighlightDominanceTest {
         val groups = groups("WED" to 2)
         val classDays = setOf("WED", "TUE")
 
-        val visible = dayKeys("WED", cardCount = 2) + "tue-UNKNOWN-CS-101 10:00 - 11:00"
+        val rows = dayRows("WED", start = 0, cards = 2) +
+            VisibleScheduleRow("tue-UNKNOWN-CS-101 10:00 - 11:00", 600, 50)
 
-        assertEquals("WED", dominantDay(visible, groups, classDays))
+        assertEquals("WED", dominant(rows, groups, classDays, end = 700))
     }
 
     @Test
     fun `a dominating day missing from classDays is discarded`() {
         val groups = groups("MON" to 3, "TUE" to 1)
-        val visible = dayKeys("MON", cardCount = 3) + dayKeys("TUE", cardCount = 1)
 
-        // classDays forgot TUE; the chip may only light up for an advertised day.
-        assertEquals("MON", dominantDay(visible, groups, classDays = setOf("MON")))
+        // TUE's header is pinned, but classDays forgot TUE; the chip may only
+        // light up for an advertised day, so MON's visible card takes over.
+        val rows = listOf(
+            labelRow("TUE", offset = 0),
+            cardRow("TUE", 0, offset = 100),
+            cardRow("MON", 2, offset = -150)
+        )
+
+        assertEquals("MON", dominant(rows, groups, setOf("MON"), end = 500))
     }
 
     // --- Structural-only viewport ------------------------------------------
@@ -181,11 +285,18 @@ class DayHighlightDominanceTest {
     @Test
     fun `a viewport showing only structural rows resolves to no day`() {
         val groups = groups("MON" to 2, "TUE" to 1)
+        val classDays = setOf("MON", "TUE")
 
         // Nothing should be highlighted while the heading, the pinned chips and
         // the countdown card still own the screen; the observer skips null.
-        assertNull(dominantDay(structural, groups, classDays = setOf("MON", "TUE")))
-        assertNull(dominantDay(emptyList(), groups, classDays = setOf("MON", "TUE")))
+        val structural = listOf(
+            VisibleScheduleRow(ITEM_KEY_HEADING, 0, 100),
+            VisibleScheduleRow(ITEM_KEY_DAY_CHIPS, 100, 100),
+            VisibleScheduleRow(ITEM_KEY_DASHBOARD, 200, 400)
+        )
+
+        assertNull(dominant(structural, groups, classDays, end = 1000))
+        assertNull(dominant(emptyList(), groups, classDays, end = 1000))
     }
 
     // --- key mapping --------------------------------------------------------

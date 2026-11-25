@@ -10,6 +10,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -31,7 +31,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -189,12 +191,17 @@ private fun BuildingRefreshIndicator(
             }
             .then(if (isRefreshing) Modifier.semantics { contentDescription = "Refreshing" } else Modifier)
     ) {
-        Surface(
-            modifier = Modifier.size(ChipSize),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 6.dp,
-            tonalElevation = 0.dp
+        // Not a Material3 Surface on purpose: every non-clickable Surface adds
+        // `.pointerInput(Unit) {}` to its layout. This chip is invisible at rest
+        // but sits over the day chips row, so that node would silently swallow
+        // taps on the center day chip. A plain Box keeps the same look (round
+        // surface, shadow) with no pointer handler at all.
+        Box(
+            modifier = Modifier
+                .size(ChipSize)
+                .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                .background(MaterialTheme.colorScheme.surface, CircleShape)
+                .clip(CircleShape)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 val resources = LocalContext.current.resources
