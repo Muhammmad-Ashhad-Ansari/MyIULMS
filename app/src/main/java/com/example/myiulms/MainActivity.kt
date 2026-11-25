@@ -189,7 +189,9 @@ import com.example.myiulms.ui.policy.PolicyOverflowItem
 import com.example.myiulms.ui.widget.EXTRA_OPEN_TAB
 import com.example.myiulms.ui.policy.rememberAcademicPolicyState
 import com.example.myiulms.ui.theme.*
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
@@ -2393,6 +2395,22 @@ private fun WeeklyScheduleContent(
     // student navigates away before the bitmap is finished.
     val shareScope = rememberCoroutineScope()
 
+    // Day clock for the chips. The list's minute clock lives inside
+    // ScheduleRowsClockHost and only reaches the rows; the chips bar is a static
+    // sibling, so it needs its own tick. Sleeping to the next campus midnight
+    // wakes once a day, and repeatOnLifecycle re-reads it on every resume.
+    var todayMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val today = remember(todayMillis) { todayAbbrev(todayMillis) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                todayMillis = System.currentTimeMillis()
+                delay(millisUntilNextCampusMidnight(todayMillis))
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // derivedStateOf + read only inside ScheduleFocusHost: scrolling must not
         // recompose this screen just to learn the card's visibility.
@@ -2429,6 +2447,7 @@ private fun WeeklyScheduleContent(
                     weekDays = weekDays,
                     classDays = classDays,
                     selectedDay = selectedDay,
+                    today = today,
                     onSelectDay = { day ->
                         selectedDay = day
                         suppressHighlight = true
@@ -2457,6 +2476,30 @@ private fun WeeklyScheduleContent(
                     onEmptyDay = { day ->
                         scope.launch {
                             snackbarHostState.showSnackbar("No classes scheduled on ${day.lowercase().replaceFirstChar(Char::uppercase)}")
+                        }
+                    },
+                    onJumpToToday = { day ->
+                        // A faded today has no group row of its own, so the jump
+                        // targets where that group would have started. Selection
+                        // stays untouched: a lit chip with no group behind it is
+                        // exactly what reconcileSelectedDay exists to prevent.
+                        suppressHighlight = true
+                        scope.launch {
+                            try {
+                                listState.animateScrollToItem(
+                                    index = todayJumpItemIndex(
+                                        day = day,
+                                        weekDays = weekDays,
+                                        classDays = classDays,
+                                        groups = groups,
+                                        itemCount = rows.size
+                                    ),
+                                    scrollOffset = 0
+                                )
+                            } finally {
+                                suppressHighlight = false
+                            }
+                            snackbarHostState.showSnackbar("Today · $day — no classes scheduled")
                         }
                     }
                 )
@@ -2940,8 +2983,10 @@ private fun WeeklyDayChipsRow(
     weekDays: List<String>,
     classDays: Set<String>,
     selectedDay: String?,
+    today: String,
     onSelectDay: (String) -> Unit,
-    onEmptyDay: (String) -> Unit
+    onEmptyDay: (String) -> Unit,
+    onJumpToToday: (String) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2950,6 +2995,7 @@ private fun WeeklyDayChipsRow(
         weekDays.forEach { day ->
             val hasClasses = day in classDays
             val isSelected = selectedDay == day
+            val isToday = day == today
             val background = when {
                 isSelected -> MaterialTheme.colorScheme.primary
                 hasClasses -> MaterialTheme.colorScheme.primaryContainer
@@ -2966,11 +3012,15 @@ private fun WeeklyDayChipsRow(
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .semantics {
-                        contentDescription = "$day, ${if (hasClasses) "classes scheduled" else "no classes scheduled"}"
+                        contentDescription = dayChipContentDescription(day, hasClasses, isToday)
                         stateDescription = if (isSelected) "Selected" else "Not selected"
                     }
                     .clickable(role = Role.Button) {
-                        if (hasClasses) onSelectDay(day) else onEmptyDay(day)
+                        when {
+                            hasClasses -> onSelectDay(day)
+                            isToday -> onJumpToToday(day)
+                            else -> onEmptyDay(day)
+                        }
                     },
                 shape = RoundedCornerShape(AppRadius.Small),
                 color = background,
@@ -2984,10 +3034,70 @@ private fun WeeklyDayChipsRow(
                         fontWeight = if (hasClasses) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1
                     )
+                    // Overlay, not a layout child: align/padding place it after
+                    // the Box has measured, so the chip cannot grow or shift.
+                    // `foreground` is the state's own contrast colour, so the dot
+                    // reads on primary, primaryContainer and surfaceVariant in
+                    // both themes.
+                    if (isToday) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 5.dp)
+                                .size(5.dp)
+                                .background(foreground, CircleShape)
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/** TalkBack text for a day chip; "today" sits between the day and its classes. */
+internal fun dayChipContentDescription(
+    day: String,
+    hasClasses: Boolean,
+    isToday: Boolean
+): String = buildString {
+    append(day)
+    if (isToday) append(", today")
+    append(if (hasClasses) ", classes scheduled" else ", no classes scheduled")
+}
+
+/**
+ * LazyList index a faded today's chip jumps to.
+ *
+ * A day with no group has no row of its own, so [dayGroupLabelItemIndex] returns
+ * where that group would have started — which can be one past the last row.
+ * Clamping keeps `animateScrollToItem` in range.
+ */
+internal fun todayJumpItemIndex(
+    day: String,
+    weekDays: List<String>,
+    classDays: Set<String>,
+    groups: Map<String, List<WeeklyScheduleEntry>>,
+    itemCount: Int
+): Int = dayGroupLabelItemIndex(day, weekDays, classDays, groups)
+    .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+
+/**
+ * Milliseconds until the next campus midnight.
+ *
+ * The day chips only change once a day, so the clock that drives them sleeps
+ * this long instead of ticking every minute. Clamped to at least 1 ms so a
+ * timer callback landing exactly on the boundary cannot produce a zero delay.
+ */
+internal fun millisUntilNextCampusMidnight(
+    epochMillis: Long,
+    zone: ZoneId = CampusZone
+): Long {
+    val nextMidnight = Instant.ofEpochMilli(epochMillis)
+        .atZone(zone)
+        .toLocalDate()
+        .plusDays(1)
+        .atStartOfDay(zone)
+    return (nextMidnight.toInstant().toEpochMilli() - epochMillis).coerceAtLeast(1L)
 }
 
 /**
