@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.ConnectException
@@ -114,6 +116,15 @@ class MainViewModel(
      */
     private val MAX_AUTOMATIC_VERIFICATION_CYCLES = 2
     private var automaticVerificationCycles = 0
+
+    /**
+     * Bumped by every successful sign-in. A load captures it before its first
+     * request: if another load already re-signed in by the time this one comes
+     * back logged-out, it retries that fresh session instead of logging in again.
+     */
+    private var sessionEpoch = 0
+    /** Serialises silent re-sign-ins so parallel loads share one login. */
+    private val sessionRecoveryLock = Mutex()
 
     // Har sign-in/sign-out (logout, session expiry, naya account) yahin se
     // guzarta hai, isliye widget ko yahin batate hain.
@@ -335,7 +346,9 @@ class MainViewModel(
                 // Instant launch: read the saved schedule before revealing any
                 // screen, so a cached session opens straight onto it.
                 restoreSavedSchedule(saved.first)
-                launchTask { doLogin(saved.first, saved.second, true) }
+                launchTask(
+                    recovery = RetryLogin(saved.first, saved.second, remember = true)
+                ) { doLogin(saved.first, saved.second, true) }
             } else {
                 // Remember me off (ya koi saved login nahi): process death ke baad
                 // widget ko signed-in nahi dikhna chahiye. Cache usi sign-in par
@@ -372,15 +385,37 @@ class MainViewModel(
         val user = savedUser ?: return
         val pass = savedPassword ?: return
         if (!offlineSession || loading) return
-        launchTask { doLogin(user, pass, true) }
+        launchTask(recovery = RetryLogin(user, pass, remember = true)) { doLogin(user, pass, true) }
     }
 
-    private fun launchTask(onSuccess: (() -> Unit)? = null, block: suspend () -> Unit) {
+    /**
+     * Runs [block] (a sign-in) and, if the portal answers a page logged-out,
+     * retries once with [recovery] before the student is signed out. The block
+     * itself is the sign-in, so a successful retry replaces the failed attempt.
+     */
+    private fun launchTask(
+        recovery: RetryLogin? = null,
+        onSuccess: (() -> Unit)? = null,
+        block: suspend () -> Unit
+    ) {
         viewModelScope.launch {
             loading = true
             errorMsg = null
             try {
-                block()
+                val observedEpoch = sessionEpoch
+                try {
+                    block()
+                } catch (e: NotLoggedInException) {
+                    val retry = recovery ?: throw e
+                    when (signInAgain(retry, observedEpoch)) {
+                        // Signed in (here or by a parallel load): nothing left to do.
+                        SignInOutcome.SignedIn -> Unit
+                        // The sheet/message is already up; signing out would
+                        // cancel the pending verification with it.
+                        SignInOutcome.VerificationPending -> return@launch
+                        SignInOutcome.Rejected -> throw e
+                    }
+                }
                 onSuccess?.invoke()
             } catch (e: CancellationException) {
                 throw e
@@ -416,7 +451,13 @@ class MainViewModel(
         sessionScope.launch {
             updateScreenState(screen) { screenStateLoading(it) }
             try {
-                block()
+                // A logged-out answer gets one silent re-sign-in and a retry
+                // before it may turn into a sign-in screen.
+                if (!loadWithSessionRecovery(block)) {
+                    // Verification is pending; the screen reloads after the check.
+                    handleScreenChallenge(screen)
+                    return@launch
+                }
                 val now = System.currentTimeMillis()
                 updateScreenState(screen) { screenStateSuccess() }
                 automaticVerificationCycles = 0
@@ -436,28 +477,7 @@ class MainViewModel(
                 loggedIn = false
                 updateScreenState(screen) { screenStateError(message) }
             } catch (e: CloudflareChallengeException) {
-                // Portal verification, "check your connection" error NAHI.
-                // Mid-session challenge: sheet HAR haal mein khulti hai — remember-me
-                // off par creds saved nahi hote, par Moodle session abhi bhi valid
-                // hai; sirf nayi clearance chahiye (relogin client khud karta hai).
-                portalVerifying = false
-                if (!mayAutoVerify()) {
-                    // Sheet khud khulti/badhti nahi rahegi — ek saaf message.
-                    updateScreenState(screen) { screenStateError(verificationBlockedMessage()) }
-                    return@launch
-                }
-                challengedScreens += screen
-                val user = savedUser
-                val pass = savedPassword
-                pendingVerification = if (user != null && pass != null) {
-                    PendingVerification(user, pass, remember = true)
-                } else {
-                    null
-                }
-                portalVerificationSheet = true
-                updateScreenState(screen) {
-                    screenStateError("Portal requires browser verification. It will reload after the check.")
-                }
+                handleScreenChallenge(screen)
             } catch (_: Exception) {
                 val name = when (screen) {
                     0 -> "schedule"
@@ -473,12 +493,39 @@ class MainViewModel(
         }
     }
 
+    /**
+     * Mid-session Cloudflare challenge: hand the screen to the verification
+     * sheet, which reloads it once clearance arrives. Never a sign-in error —
+     * with Remember me off the Moodle session is still valid; only a fresh
+     * clearance is missing (the client relogs in once it can).
+     */
+    private fun handleScreenChallenge(screen: Int) {
+        portalVerifying = false
+        if (!mayAutoVerify()) {
+            // Sheet khud khulti/badhti nahi rahegi — ek saaf message.
+            updateScreenState(screen) { screenStateError(verificationBlockedMessage()) }
+            return
+        }
+        challengedScreens += screen
+        val user = savedUser
+        val pass = savedPassword
+        pendingVerification = if (user != null && pass != null) {
+            PendingVerification(user, pass, remember = true)
+        } else {
+            null
+        }
+        portalVerificationSheet = true
+        updateScreenState(screen) {
+            screenStateError("Portal requires browser verification. It will reload after the check.")
+        }
+    }
+
     private fun updateScreenState(screen: Int, update: (ScreenLoadState) -> ScreenLoadState) {
         val current = screenLoadStates[screen] ?: ScreenLoadState()
         screenLoadStates = screenLoadStates + (screen to update(current))
     }
 
-    private suspend fun doLogin(user: String, pass: String, remember: Boolean) {
+    private suspend fun doLogin(user: String, pass: String, remember: Boolean): SignInOutcome {
         // Main thread: WebView ka asli UA pehle se resolve (cf_clearance usi par
         // bound hoti hai) aur pichhla verification-status reset.
         PortalUserAgent.ensureResolved(getApplication())
@@ -512,11 +559,11 @@ class MainViewModel(
                 // Sheet ko dobara kholna = wahi loop. Student ko seedha batao
                 // ke network par verification stick nahi ho rahi.
                 errorMsg = verificationBlockedMessage()
-                return
+                return SignInOutcome.VerificationPending
             }
             pendingVerification = PendingVerification(user, pass, remember)
             portalVerificationSheet = true
-            return
+            return SignInOutcome.VerificationPending
         }
 
         if (gatedDuringHomeFetch) evaluationRequired = true
@@ -547,17 +594,78 @@ class MainViewModel(
                 photoRepo.setActiveOwner(user, persist = remember)
             }
             loggedIn = true
+            sessionEpoch++
+            return SignInOutcome.SignedIn
         } else {
             errorMsg = "Sign in failed. Check your registration number and password."
             // Credentials rejected: the saved copy must not stay on screen.
             offlineSession = false
+            return SignInOutcome.Rejected
         }
     }
+
+    /**
+     * Runs a portal load; if the portal answers logged-out, one silent sign-in
+     * with the remembered credentials and a retry. The client's own relogin
+     * reuses the in-memory session and gives up after two tries; this starts the
+     * session over, so an expired Moodle session does not become a sign-in
+     * screen while Remember me is on. Returns false when browser verification is
+     * pending: the load then waits for the sheet, it is not an expired session.
+     */
+    private suspend fun loadWithSessionRecovery(block: suspend () -> Unit): Boolean {
+        val observedEpoch = sessionEpoch
+        try {
+            block()
+            return true
+        } catch (e: NotLoggedInException) {
+            return when (recoverSession(observedEpoch)) {
+                SignInOutcome.SignedIn -> {
+                    block()
+                    true
+                }
+                SignInOutcome.VerificationPending -> false
+                else -> throw e
+            }
+        }
+    }
+
+    /** Null when Remember me holds no complete login to retry with. */
+    private suspend fun recoverSession(observedEpoch: Int): SignInOutcome? {
+        val login = rememberedLogin(savedUser, savedPassword) ?: return null
+        return signInAgain(RetryLogin(login.first, login.second, remember = true), observedEpoch)
+    }
+
+    /**
+     * One silent sign-in. If a parallel load already re-signed in while this one
+     * was waiting for the lock, the epoch has moved and the caller just retries
+     * on that fresh session instead of logging in a second time.
+     */
+    private suspend fun signInAgain(login: RetryLogin, observedEpoch: Int): SignInOutcome =
+        sessionRecoveryLock.withLock {
+            if (sessionRecoveredElsewhere(observedEpoch, sessionEpoch)) {
+                SignInOutcome.SignedIn
+            } else {
+                doLogin(login.user, login.pass, login.remember).also {
+                    if (it == SignInOutcome.SignedIn) errorMsg = null
+                }
+            }
+        }
+
+    private enum class SignInOutcome {
+        SignedIn,
+        /** The portal refused the credentials; [errorMsg] says so. */
+        Rejected,
+        /** Browser verification is pending; the sheet or a message is already set. */
+        VerificationPending
+    }
+
+    /** Credentials for one retry of a sign-in the portal answered logged-out. */
+    private data class RetryLogin(val user: String, val pass: String, val remember: Boolean)
 
     fun login(user: String, pass: String, remember: Boolean) {
         // Student ka manual sign-in: verification ka naya budget.
         automaticVerificationCycles = 0
-        launchTask { doLogin(user, pass, remember) }
+        launchTask(recovery = RetryLogin(user, pass, remember)) { doLogin(user, pass, remember) }
     }
 
     /**
@@ -578,9 +686,13 @@ class MainViewModel(
                 // Sheet ke WebView se cf_clearance jar mein — login() ise rakh bhi
                 // leta hai, warna GET / turant dobara challenge par jata.
                 withContext(Dispatchers.IO) { client.importWebViewCookies() }
-                launchTask {
+                launchTask(
+                    recovery = RetryLogin(pending.user, pending.pass, pending.remember),
+                    onSuccess = {
+                        retryScreens.forEach { refreshTab(it, showRefreshFeedback = false) }
+                    }
+                ) {
                     doLogin(pending.user, pending.pass, pending.remember)
-                    retryScreens.forEach { refreshTab(it, showRefreshFeedback = false) }
                 }
             } else {
                 // Mid-session (remember-me off): Moodle session valid hai, sirf
@@ -784,8 +896,20 @@ class MainViewModel(
             downloadingVoucherNumber = voucher.number
 
             try {
-                val document = withContext(Dispatchers.IO) {
-                    client.getVoucherDocument(voucher)
+                val observedEpoch = sessionEpoch
+                val document = try {
+                    withContext(Dispatchers.IO) { client.getVoucherDocument(voucher) }
+                } catch (e: NotLoggedInException) {
+                    when (recoverSession(observedEpoch)) {
+                        // Fresh session: the same download, no extra tap needed.
+                        SignInOutcome.SignedIn ->
+                            withContext(Dispatchers.IO) { client.getVoucherDocument(voucher) }
+                        SignInOutcome.VerificationPending -> {
+                            handleScreenChallenge(4)
+                            return@launch
+                        }
+                        else -> throw e
+                    }
                 }
 
                 if (document.isPdf()) {
@@ -1106,6 +1230,18 @@ fun MainViewModel.screenStateFor(tab: Int): ScreenLoadState {
 }
 
 const val OFFLINE_MESSAGE = "Couldn't reach IULMS. Pull down to try again."
+
+// ---------------- Expired-session recovery (pure, unit-tested) ----------------
+// A load the portal answers logged-out may re-sign in silently, but only from a
+// complete remembered login, and only when no parallel load already did it.
+
+/** Both remembered values are needed; one without the other cannot sign in. */
+internal fun rememberedLogin(user: String?, password: String?): Pair<String, String>? =
+    if (user != null && password != null) user to password else null
+
+/** A sign-in moved the epoch: a load that failed meanwhile just retries. */
+internal fun sessionRecoveredElsewhere(observedEpoch: Int, currentEpoch: Int): Boolean =
+    currentEpoch != observedEpoch
 
 // ---------------- Screen-load state transitions (pure, unit-tested) ----------------
 // Har transition inhi helpers se guzarta hai (GateStateTransitionTest) — is tarah
