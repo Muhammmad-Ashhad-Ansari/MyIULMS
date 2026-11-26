@@ -3107,15 +3107,16 @@ private fun WeeklyDayChipsRow(
                     )
                     // Overlay, not a layout child: align/padding place it after
                     // the Box has measured, so the chip cannot grow or shift.
-                    // `foreground` is the state's own contrast colour, so the dot
-                    // reads on primary, primaryContainer and surfaceVariant in
-                    // both themes.
+                    // `foreground` is the state's own contrast colour, so the
+                    // pill reads on primary, primaryContainer and
+                    // surfaceVariant in both themes.
                     if (isToday) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 5.dp)
-                                .size(5.dp)
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 5.dp)
+                                .width(12.dp)
+                                .height(2.5.dp)
                                 .background(foreground, CircleShape)
                         )
                     }

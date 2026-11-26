@@ -158,7 +158,7 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`
 .\gradlew.bat testDebugUnitTest --rerun-tasks
 ```
 
-347 JVM unit tests across 35 suites covering schedule interval maths, day-index arithmetic, the day chips' today marker, sticky-header highlight selection, class-reminder timing, portal and exam-schedule parsing, course-evaluation parsing, transcript analytics, attendance risk, the widget's next-class state, the encrypted cache envelopes (weekly, exam-schedule and profile-photo, including expiry, page classification and owner scoping), silent expired-session recovery decisions, share-text formatting, and the portal's Cloudflare challenge — detection, cookie bridging, session pairing, and single-flight serialization.
+347 JVM unit tests across 35 suites covering schedule interval maths, day-index arithmetic, the day chips' today pill, sticky-header highlight selection, class-reminder timing, portal and exam-schedule parsing, course-evaluation parsing, transcript analytics, attendance risk, the widget's next-class state, the encrypted cache envelopes (weekly, exam-schedule and profile-photo, including expiry, page classification and owner scoping), silent expired-session recovery decisions, share-text formatting, and the portal's Cloudflare challenge — detection, cookie bridging, session pairing, and single-flight serialization.
 
 ---
 

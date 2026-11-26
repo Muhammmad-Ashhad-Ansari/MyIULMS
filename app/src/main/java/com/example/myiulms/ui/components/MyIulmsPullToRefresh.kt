@@ -201,7 +201,10 @@ private fun BuildingRefreshIndicator(
                 .size(ChipSize)
                 .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
                 .background(MaterialTheme.colorScheme.surface, CircleShape)
-                .clip(CircleShape)
+                .clip(CircleShape),
+            // A plain Box does not propagate its minimum constraints, so the
+            // centred Box below would shrink to the logo and land top-left.
+            propagateMinConstraints = true
         ) {
             Box(contentAlignment = Alignment.Center) {
                 val resources = LocalContext.current.resources
