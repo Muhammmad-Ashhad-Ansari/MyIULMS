@@ -279,9 +279,38 @@ class MainActivity : ComponentActivity() {
             playTogether(animators)
             duration = SPLASH_EXIT_MILLIS
             interpolator = AccelerateInterpolator()
-            doOnEnd { provider.remove() }
+            doOnEnd {
+                // The splash window is gone; whatever appearance the system handed
+                // back with it is re-asserted here, before the app window is bare.
+                reassertSystemBars()
+                provider.remove()
+            }
             start()
         }
+    }
+
+    /**
+     * Launcher-icon and Recents-removal launches hand the window over in two steps
+     * (starting window -> app window), and HiOS/SystemUI can restate the system's
+     * own appearance in between. The controller flags are set again once the
+     * window has focus and once more posted after that layout pass, so the last
+     * write is always the in-app theme. Both calls are idempotent — the flags
+     * already hold these values — so this cannot flicker.
+     */
+    private fun reassertSystemBars() {
+        val dark = resolveSavedDarkTheme(this)
+        applySystemBars(dark)
+        window.decorView.post { applySystemBars(dark) }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) reassertSystemBars()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        reassertSystemBars()
     }
 
     // Warm start: the widget's CLEAR_TOP | SINGLE_TOP intent lands here when

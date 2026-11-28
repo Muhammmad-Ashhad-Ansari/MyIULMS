@@ -10,6 +10,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.core.content.edit
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -144,6 +145,15 @@ fun ComponentActivity.applySystemBars(dark: Boolean) {
     val transparent = android.graphics.Color.TRANSPARENT
     val style = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    // enableEdgeToEdge asks for the same thing, but during onCreate the window is
+    // not attached yet: the decorView is still the splash's, so on some OEMs
+    // (HiOS, Android 12) the request is dropped and a light cold boot keeps the
+    // system's white icons on the light background. Setting the controller flags
+    // directly states the appearance instead of leaving it to be inferred.
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+    }
 }
 
 @Composable

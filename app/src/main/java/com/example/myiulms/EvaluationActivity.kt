@@ -124,6 +124,25 @@ class EvaluationActivity : ComponentActivity() {
 
     private val vm: EvaluationViewModel by viewModels { EvaluationViewModel.Factory }
 
+    // Same re-assert as MainActivity: the system can hand the bars back in its own
+    // appearance when the window attaches, so the in-app theme is restated on focus
+    // and again after that layout pass.
+    private fun reassertSystemBars() {
+        val dark = resolveSavedDarkTheme(this)
+        applySystemBars(dark)
+        window.decorView.post { applySystemBars(dark) }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) reassertSystemBars()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        reassertSystemBars()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // App ka in-app theme choice (system nahi) — bar icons bhi usi se match.
