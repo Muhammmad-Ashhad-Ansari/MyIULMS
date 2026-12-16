@@ -78,6 +78,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -149,6 +150,8 @@ import com.example.myiulms.domain.attendance.assessAttendance
 import com.example.myiulms.domain.attendance.AttendanceRisk
 import com.example.myiulms.domain.attendance.AttendanceLevel
 import com.example.myiulms.domain.attendance.edpCodeOf
+import com.example.myiulms.domain.result.MidtermCourseRow
+import com.example.myiulms.domain.result.MidtermResult
 import com.example.myiulms.ui.components.InfoIconButton
 import com.example.myiulms.ui.components.MyIulmsDropdownMenu
 import com.example.myiulms.ui.components.MyIulmsPullToRefresh
@@ -386,6 +389,11 @@ private const val RESULTS_PAGE = 2
 private const val TRANSCRIPT_PAGE = 3
 private const val GPA_HERO_INDEX = 1
 
+// Result screen sub-tabs: Semester is the existing page 2 content; Midterm is
+// the on-demand `/sic/ExamResultMid.php` view backed by screen index 5.
+private const val RESULT_SUB_SEMESTER = 0
+private const val RESULT_SUB_MIDTERM = 1
+
 @Composable
 private fun HomeScreen(
     vm: MainViewModel,
@@ -405,23 +413,28 @@ private fun HomeScreen(
 
     val useCompactNavLabels = LocalDensity.current.fontScale >= 1.3f
     val showNavLabels = LocalDensity.current.fontScale < 1.4f
-    val screenState = vm.screenStateFor(settledPage)
+    // Hoisted so the top bar, refresh routing, error banner and lazy loader all
+    // target whichever Result sub-tab is visible (Semester = index 2, Midterm = 5).
+    var resultSubTab by rememberSaveable { mutableIntStateOf(RESULT_SUB_SEMESTER) }
+    val midtermActive = settledPage == RESULTS_PAGE && resultSubTab == RESULT_SUB_MIDTERM
+    val activeRefreshIndex = if (midtermActive) MIDTERM_SCREEN else settledPage
+    val screenState = vm.screenStateFor(activeRefreshIndex)
     val hasData = when (settledPage) {
         // Either half counts: a saved weekly schedule is real data on screen.
         0 -> vm.examSchedule != null || vm.weeklySchedule != null
         1 -> vm.attendance != null
-        2 -> vm.examResult != null
+        2 -> if (midtermActive) vm.midtermResult != null else vm.examResult != null
         3 -> vm.transcript != null
         else -> vm.vouchers != null
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val pageScope = rememberCoroutineScope()
 
-    // One refresh indicator app-wide: the pull spinner, shown only for a
-    // refresh the student asked for (a pull, or the toolbar button). Background
-    // syncs stay quiet. One flag per tab, cleared when that tab stops loading.
-    val manualPulls = remember { List(TAB_COUNT) { ManualPull() } }
-    for (page in 0 until TAB_COUNT) {
+    // One refresh indicator per screen index (0-4 plus midterm index 5), shown
+    // only for a refresh the student asked for (a pull, or the toolbar button).
+    // Background syncs stay quiet; each flag clears when that screen stops loading.
+    val manualPulls = remember { List(MIDTERM_SCREEN + 1) { ManualPull() } }
+    for (page in 0..MIDTERM_SCREEN) {
         val loading = vm.screenStateFor(page).loading
         LaunchedEffect(page, loading) {
             if (!loading) manualPulls[page].pulled = false
@@ -437,9 +450,13 @@ private fun HomeScreen(
     val gpaTitle by remember {
         derivedStateOf {
             when (pagerState.settledPage) {
-                RESULTS_PAGE -> vm.examResult?.gpa?.takeIf {
-                    it.isNotBlank() && resultsListState.firstVisibleItemIndex > GPA_HERO_INDEX
-                }?.let { "GPA: $it" }
+                RESULTS_PAGE -> if (resultSubTab == RESULT_SUB_SEMESTER) {
+                    vm.examResult?.gpa?.takeIf {
+                        it.isNotBlank() && resultsListState.firstVisibleItemIndex > GPA_HERO_INDEX
+                    }?.let { "GPA: $it" }
+                } else {
+                    null
+                }
                 TRANSCRIPT_PAGE -> vm.transcript?.cgpa?.takeIf {
                     it.isNotBlank() && transcriptListState.firstVisibleItemIndex > GPA_HERO_INDEX
                 }?.let { "CGPA: $it" }
@@ -539,14 +556,27 @@ private fun HomeScreen(
     }
 
     // Portal loads wait for a real sign-in; a cached session shows saved data only.
-    LaunchedEffect(settledPage, vm.loggedIn) {
+    LaunchedEffect(settledPage, resultSubTab, vm.loggedIn) {
         if (!vm.loggedIn) return@LaunchedEffect
         when (settledPage) {
             0 -> if (!vm.schedulesSynced || vm.examSchedule == null || vm.weeklySchedule == null) {
                 vm.loadSchedules()
             }
             1 -> if (vm.attendance == null) vm.loadAttendance()
-            2 -> if (vm.examResult == null) vm.loadExamResult()
+            2 -> if (resultSubTab == RESULT_SUB_MIDTERM) {
+                // Lazy: only fetched once the student opens the Midterm sub-tab.
+                // Never auto-retry an existing error; pull/retry does that.
+                val midtermState = vm.screenStateFor(MIDTERM_SCREEN)
+                if (vm.midtermResult == null &&
+                    !midtermState.loading &&
+                    midtermState.error == null &&
+                    !midtermState.portalActionRequired
+                ) {
+                    vm.loadMidtermResult()
+                }
+            } else if (vm.examResult == null) {
+                vm.loadExamResult()
+            }
             3 -> if (vm.transcript == null) vm.loadTranscript()
             4 -> if (vm.vouchers == null) vm.loadVouchers()
         }
@@ -564,7 +594,7 @@ private fun HomeScreen(
     val evaluationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        vm.onEvaluationReturned(settledPage)
+        vm.onEvaluationReturned(activeRefreshIndex)
     }
 
     CompositionLocalProvider(
@@ -579,8 +609,8 @@ private fun HomeScreen(
                     darkTheme = darkTheme,
                     onThemeToggle = onThemeToggle,
                     onRefresh = {
-                        manualPulls[settledPage].pulled = true
-                        vm.refresh(settledPage)
+                        manualPulls[activeRefreshIndex].pulled = true
+                        vm.refresh(activeRefreshIndex)
                     },
                     // Progress shows as the tab's pull spinner; the button only
                     // rests while a load is already running.
@@ -633,7 +663,7 @@ private fun HomeScreen(
                     )
             ) {
                 if (hasData && screenState.error != null) {
-                    ErrorBanner(screenState.error, onRetry = { vm.refresh(settledPage) })
+                    ErrorBanner(screenState.error, onRetry = { vm.refresh(activeRefreshIndex) })
                 }
                 if (settledPage == 4 && vm.voucherActionError != null) {
                     ErrorBanner(
@@ -751,12 +781,21 @@ private fun HomeScreen(
                                     manualPull = manualPulls[page]
                                 )
                                 2 -> ResultScreen(
-                                    vm.examResult,
-                                    vm.studentName,
-                                    pageState,
+                                    result = vm.examResult,
+                                    midtermResult = vm.midtermResult,
+                                    studentName = vm.studentName,
+                                    screenState = vm.screenStateFor(RESULTS_PAGE),
+                                    midtermState = vm.screenStateFor(MIDTERM_SCREEN),
                                     onRetry = { vm.refresh(page) },
                                     onPullRefresh = { vm.refresh(page, showRefreshFeedback = false) },
                                     manualPull = manualPulls[page],
+                                    midtermManualPull = manualPulls[MIDTERM_SCREEN],
+                                    onMidtermRetry = { vm.refresh(MIDTERM_SCREEN) },
+                                    onMidtermRefresh = {
+                                        vm.refresh(MIDTERM_SCREEN, showRefreshFeedback = false)
+                                    },
+                                    selectedSubTab = resultSubTab,
+                                    onSelectSubTab = { resultSubTab = it },
                                     listState = resultsListState
                                 )
                                 3 -> TranscriptScreen(
@@ -1722,8 +1761,74 @@ private fun UpdateCheckDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ResultScreen(
+    result: ExamResult?,
+    midtermResult: MidtermResult?,
+    studentName: String?,
+    screenState: ScreenLoadState,
+    midtermState: ScreenLoadState,
+    onRetry: () -> Unit,
+    onPullRefresh: () -> Unit,
+    manualPull: ManualPull,
+    midtermManualPull: ManualPull,
+    onMidtermRetry: () -> Unit,
+    onMidtermRefresh: () -> Unit,
+    selectedSubTab: Int,
+    onSelectSubTab: (Int) -> Unit,
+    listState: LazyListState
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Same segmented sub-tab pattern as the Schedule screen. Semester keeps
+        // the existing page-2 content; Midterm is fetched only once selected.
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 8.dp)
+        ) {
+            SegmentedButton(
+                selected = selectedSubTab == RESULT_SUB_SEMESTER,
+                onClick = { onSelectSubTab(RESULT_SUB_SEMESTER) },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+            ) {
+                Text("Semester")
+            }
+            SegmentedButton(
+                selected = selectedSubTab == RESULT_SUB_MIDTERM,
+                onClick = { onSelectSubTab(RESULT_SUB_MIDTERM) },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+            ) {
+                Text("Midterm")
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+            if (selectedSubTab == RESULT_SUB_MIDTERM) {
+                MidtermResultContent(
+                    midtermResult = midtermResult,
+                    screenState = midtermState,
+                    onRetry = onMidtermRetry,
+                    onPullRefresh = onMidtermRefresh,
+                    manualPull = midtermManualPull
+                )
+            } else {
+                SemesterResultContent(
+                    result = result,
+                    studentName = studentName,
+                    screenState = screenState,
+                    onRetry = onRetry,
+                    onPullRefresh = onPullRefresh,
+                    manualPull = manualPull,
+                    listState = listState
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SemesterResultContent(
     result: ExamResult?,
     studentName: String?,
     screenState: ScreenLoadState,
@@ -1837,6 +1942,361 @@ private fun ResultScreen(
         }
     }
 }
+
+/**
+ * Official midterm marks from `/sic/ExamResultMid.php`. The ViewModel only
+ * publishes a [MidtermResult] for a recognized page; an unrecognized page stays
+ * null and renders as a retryable error, never as the empty state below.
+ */
+@Composable
+private fun MidtermResultContent(
+    midtermResult: MidtermResult?,
+    screenState: ScreenLoadState,
+    onRetry: () -> Unit,
+    onPullRefresh: () -> Unit,
+    manualPull: ManualPull
+) {
+    if (midtermResult == null) {
+        LoadStateContent("Loading midterm results…", screenState, onRetry)
+        return
+    }
+
+    val termLabel = midtermResult.termLabel?.takeIf { it.isNotBlank() }
+    val subtitle = termLabel?.let { "$it · Pre-final breakdown" } ?: "Pre-final breakdown"
+    val listState = rememberLazyListState()
+    val expandedIndices = rememberSaveable(
+        midtermResult,
+        saver = listSaver(
+            save = { it.toList() },
+            restore = { it.toMutableStateList() }
+        )
+    ) { mutableStateListOf<Int>() }
+    val courseBadges = remember(midtermResult.rows) {
+        midtermBadgeLabels(midtermResult.rows.map { it.course })
+    }
+
+    // Data-present branch only: `loading` here always means a refresh, never the first load.
+    MyIulmsPullToRefresh(
+        isRefreshing = manualPull.isRefreshing(screenState.loading),
+        onRefresh = { manualPull.pulled = true; onPullRefresh() },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = ListGutter,
+                top = AppSpacing.Md,
+                end = ListGutter,
+                bottom = listBottomClearance()
+            ),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.Sm)
+        ) {
+            item {
+                ScreenHeading(
+                    title = "Midterm Results",
+                    subtitle = subtitle
+                )
+            }
+
+            if (midtermResult.rows.isEmpty()) {
+                item {
+                    EmptyState(
+                        Icons.Rounded.Assessment,
+                        "No midterm marks published yet",
+                        "Published midterm marks will appear here."
+                    )
+                }
+            } else {
+                itemsIndexed(midtermResult.rows) { index, row ->
+                    MidtermCourseCard(
+                        row = row,
+                        badge = courseBadges.getOrElse(index) { "CRS" },
+                        expanded = index in expandedIndices,
+                        onToggle = {
+                            if (index in expandedIndices) {
+                                expandedIndices.remove(index)
+                            } else {
+                                expandedIndices.add(index)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MidtermCourseCard(
+    row: MidtermCourseRow,
+    badge: String,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "midtermChevron"
+    )
+
+    Card(
+        onClick = onToggle,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            },
+        shape = RoundedCornerShape(AppRadius.Large),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(AppSpacing.Md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MidtermInitialsBadge(badge)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        row.course,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MidtermChip("Quiz", row.quizzesAssignments)
+                        MidtermChip("Project", row.project)
+                    }
+                }
+                Spacer(Modifier.width(AppSpacing.Sm))
+                MidtermScoreColumn(row.midterm)
+                Spacer(Modifier.width(AppSpacing.Sm))
+                Icon(
+                    Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(durationMillis = 120))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = AppSpacing.Md, end = AppSpacing.Md, bottom = 4.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = .7f)
+                    )
+                    MidtermDetailRow("Midterm", row.midterm)
+                    MidtermDetailRow("Quizzes / Assignments", row.quizzesAssignments)
+                    MidtermDetailRow("Project", row.project)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MidtermInitialsBadge(badge: String) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(AppRadius.Small))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            badge,
+            style = if (badge.length >= 4) {
+                MaterialTheme.typography.labelMedium
+            } else {
+                MaterialTheme.typography.labelLarge
+            },
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun MidtermChip(label: String, value: String) {
+    val spoken = midtermMarkDescription(value)
+    Surface(
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = "$label: $spoken"
+        },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                midtermMarkDisplay(value),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun MidtermScoreColumn(value: String) {
+    val spoken = midtermMarkDescription(value)
+    Column(
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = "Midterm: $spoken"
+        },
+        horizontalAlignment = Alignment.End
+    ) {
+        Text(
+            midtermMarkDisplay(value),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            "Midterm",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun MidtermDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {
+                contentDescription = "$label: ${midtermMarkDescription(value)}"
+            }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.width(AppSpacing.Md))
+        Text(
+            midtermMarkDisplay(value),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private val COURSE_INITIAL_SEPARATORS = Regex("[\\s()\\[\\]{}&/,.;:+\\-–—]+")
+private val LAB_COURSE_TOKENS = setOf("LAB", "LABS", "LABORATORY", "LABORATORIES")
+
+/**
+ * Compact, list-aware badges for the Midterm course cards. Lab titles keep a
+ * lab marker (`AI-L`, `HCGL`, `ANNL`) and duplicate labels in one result get a
+ * short unique suffix so two courses never share the same badge.
+ */
+internal fun midtermBadgeLabels(courses: List<String>): List<String> {
+    val used = mutableSetOf<String>()
+    return courses.map { course ->
+        val words = course.trim()
+            .uppercase(Locale.ROOT)
+            .split(COURSE_INITIAL_SEPARATORS)
+            .filter { it.isNotBlank() }
+        val isLab = words.any { it in LAB_COURSE_TOKENS }
+        val titleWords = if (isLab) words.filterNot { it in LAB_COURSE_TOKENS } else words
+        val base = when {
+            titleWords.isEmpty() && isLab -> "LAB"
+            titleWords.isEmpty() -> "CRS"
+            titleWords.size == 1 -> titleWords[0].take(3)
+            else -> titleWords.take(3).map { it.first() }.joinToString("")
+        }
+        val badge = when {
+            !isLab -> base
+            base.length <= 2 -> "$base-L"
+            else -> "${base.take(3)}L"
+        }
+        uniqueCourseBadge(badge, used)
+    }
+}
+
+private fun uniqueCourseBadge(base: String, used: MutableSet<String>): String {
+    if (base.isNotEmpty() && used.add(base)) return base
+    val safe = base.ifEmpty { "CRS" }
+    if (used.add(safe)) return safe
+    for (n in 2..9) {
+        val candidate = when {
+            safe.length >= 4 -> safe.take(2) + safe.last() + n
+            safe.length <= 2 -> "$safe-$n"
+            else -> "$safe$n"
+        }
+        if (used.add(candidate)) return candidate
+    }
+    for (letter in 'A'..'Z') {
+        val candidate = when {
+            safe.length >= 4 -> safe.take(2) + safe.last() + letter
+            safe.length <= 2 -> "$safe$letter"
+            else -> safe.take(2) + letter
+        }
+        if (used.add(candidate)) return candidate
+    }
+    return safe.take(3)
+}
+
+/** Zero stays visible; blank or dash-only portal cells collapse to one calm em dash. */
+private fun midtermMarkDisplay(value: String): String {
+    val trimmed = value.trim()
+    return if (trimmed.isEmpty() || trimmed == "-" || trimmed == "–" || trimmed == "—") "—" else trimmed
+}
+
+private fun midtermMarkDescription(value: String): String =
+    midtermMarkDisplay(value).let { if (it == "—") "not available" else it }
 
 /** One hero card: GPA on top, the three derived headline numbers on one strip. */
 @Composable

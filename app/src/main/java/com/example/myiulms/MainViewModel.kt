@@ -19,6 +19,9 @@ import com.example.myiulms.data.ProfilePhotoRepository
 import com.example.myiulms.data.ProfilePhotoUnavailableException
 import com.example.myiulms.data.photoBytes
 import com.example.myiulms.data.toModel
+import com.example.myiulms.domain.result.MidtermParseOutcome
+import com.example.myiulms.domain.result.MidtermResult
+import com.example.myiulms.domain.result.parseMidtermResult
 import com.example.myiulms.ui.widget.NextClassWidgetSession
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
@@ -186,6 +189,10 @@ class MainViewModel(
         private set
 
     var examResult by mutableStateOf<ExamResult?>(null)
+        private set
+    // Midterm marks stay in memory only: never cached to disk, and cleared on
+    // sign-out/session reset and on evaluation return.
+    var midtermResult by mutableStateOf<MidtermResult?>(null)
         private set
     var examSchedule by mutableStateOf<ExamSchedule?>(null)
         private set
@@ -478,13 +485,20 @@ class MainViewModel(
                 updateScreenState(screen) { screenStateError(message) }
             } catch (e: CloudflareChallengeException) {
                 handleScreenChallenge(screen)
+            } catch (_: UnrecognizedMidtermPageException) {
+                // A redirected/challenge/gate page must never read as "no
+                // midterm marks published yet"; keep it a retryable error.
+                updateScreenState(screen) {
+                    screenStateError("Couldn't read midterm results. The portal page was not recognized. Pull down to try again.")
+                }
             } catch (_: Exception) {
                 val name = when (screen) {
                     0 -> "schedule"
                     1 -> "attendance"
                     2 -> "result"
                     3 -> "transcript"
-                    else -> "vouchers"
+                    4 -> "vouchers"
+                    else -> "midterm results"
                 }
                 updateScreenState(screen) {
                     screenStateError("Couldn't load $name. Check your connection and try again.")
@@ -789,6 +803,7 @@ class MainViewModel(
         challengedScreens.clear()
         pendingVerification = null
         examResult = null
+        midtermResult = null
         clearExamSchedule()
         clearWeeklySchedule()
         schedulesSynced = false
@@ -815,6 +830,30 @@ class MainViewModel(
             parseExamResult(client.getHtml("/sic/examresult.php"))
         }
     }
+
+    /**
+     * Loads official midterm marks lazily (unless [force], used by refreshes).
+     * An unrecognized page throws so `launchScreenTask` records a retryable
+     * error instead of the UI claiming no marks are published.
+     */
+    fun loadMidtermResult(
+        force: Boolean = false,
+        showRefreshFeedback: Boolean = false
+    ) {
+        if (!force && midtermResult != null) return
+        launchScreenTask(MIDTERM_SCREEN, showRefreshFeedback) {
+            val parsed = withContext(Dispatchers.IO) {
+                parseMidtermResult(client.getHtml("/sic/ExamResultMid.php"))
+            }
+            midtermResult = when (parsed) {
+                is MidtermParseOutcome.Recognized -> parsed.result
+                MidtermParseOutcome.Unrecognized -> throw UnrecognizedMidtermPageException()
+            }
+        }
+    }
+
+    /** Internal signal: HTML was not a recognizable midterm result page. */
+    private class UnrecognizedMidtermPageException : Exception()
 
     fun loadSchedules(showRefreshFeedback: Boolean = false) = launchScreenTask(0, showRefreshFeedback) {
         try {
@@ -991,7 +1030,8 @@ class MainViewModel(
             1 -> loadAttendance(showRefreshFeedback)
             2 -> loadExamResult(showRefreshFeedback)
             3 -> loadTranscript(showRefreshFeedback)
-            else -> loadVouchers(showRefreshFeedback)
+            4 -> loadVouchers(showRefreshFeedback)
+            MIDTERM_SCREEN -> loadMidtermResult(force = true, showRefreshFeedback = showRefreshFeedback)
         }
     }
 
@@ -1012,6 +1052,7 @@ class MainViewModel(
         evaluationRequired = false
         errorMsg = null
         examResult = null
+        midtermResult = null
         clearExamSchedule()
         clearWeeklySchedule()
         attendance = null
@@ -1230,6 +1271,9 @@ fun MainViewModel.screenStateFor(tab: Int): ScreenLoadState {
 }
 
 const val OFFLINE_MESSAGE = "Couldn't reach IULMS. Pull down to try again."
+
+/** Screen-load index for the midterm sub-view, separate from the Semester result index `2`. */
+const val MIDTERM_SCREEN = 5
 
 // ---------------- Expired-session recovery (pure, unit-tested) ----------------
 // A load the portal answers logged-out may re-sign in silently, but only from a

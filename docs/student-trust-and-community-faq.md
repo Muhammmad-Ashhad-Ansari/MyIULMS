@@ -78,7 +78,7 @@ The app is a **thin client over the same portal pages**. `MainViewModel.kt` fetc
 |---|---|
 | Schedule / exam schedule | `/sic/Schedule.php`, `/sic/examschedule.php` (`MainViewModel.kt:270-277`) |
 | Attendance | `/sic/StudentAttendance.php` (`MainViewModel.kt:280-282`) |
-| Result | `/sic/examresult.php` (`MainViewModel.kt:264-268`) |
+| Result | `/sic/examresult.php` (`MainViewModel.kt:828-832`); midterm `/sic/ExamResultMid.php` (`MainViewModel.kt:839-853`) |
 | Transcript | `SICDataService.php` with `action=GetTranscript` (`Iulms.kt:209-220`) |
 | Vouchers | `/sic/Vouchers.php` (`VoucherDownload.kt`) |
 
