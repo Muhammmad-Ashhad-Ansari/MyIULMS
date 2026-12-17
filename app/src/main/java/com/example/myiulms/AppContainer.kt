@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.work.Configuration
 import com.example.myiulms.alarms.ClassAlertWork
+import com.example.myiulms.data.AcademicCalendarRepository
 import com.example.myiulms.data.ExamScheduleRepository
 import com.example.myiulms.data.PortalRepository
 import com.example.myiulms.data.ProfilePhotoRepository
@@ -53,6 +54,13 @@ class AppContainer(app: Application) {
      * under the same owner rules as the schedules.
      */
     val profilePhotoRepo: ProfilePhotoRepository by lazy { ProfilePhotoRepository(app) { client } }
+
+    /**
+     * Public academic calendar fetched from iqra.edu.pk without portal cookies.
+     * Cache is independent of login state, so it works offline and when a
+     * student's portal account is blocked.
+     */
+    val academicCalendarRepo: AcademicCalendarRepository by lazy { AcademicCalendarRepository(app) }
 }
 
 class MyIulmsApp : Application(), Configuration.Provider {

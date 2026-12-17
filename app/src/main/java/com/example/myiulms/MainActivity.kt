@@ -193,6 +193,10 @@ import com.example.myiulms.ui.policy.PolicyInfoButton
 import com.example.myiulms.ui.policy.PolicyOverflowItem
 import com.example.myiulms.ui.widget.EXTRA_OPEN_TAB
 import com.example.myiulms.ui.policy.rememberAcademicPolicyState
+import com.example.myiulms.ui.calendar.AcademicCalendarHost
+import com.example.myiulms.ui.calendar.AcademicCalendarOverflowItem
+import com.example.myiulms.ui.calendar.LocalAcademicCalendarState
+import com.example.myiulms.ui.calendar.rememberAcademicCalendarState
 import com.example.myiulms.ui.theme.*
 import java.time.Instant
 import java.time.LocalDate
@@ -602,6 +606,8 @@ private fun HomeScreen(
 
     val context = LocalContext.current
     val policyState = rememberAcademicPolicyState()
+    val calendarState = rememberAcademicCalendarState()
+    LaunchedEffect(calendarState) { calendarState.start() }
 
     // Faculty evaluation gate: 100% native evaluation flow kholta hai —
     // EvaluationActivity khud apni OkHttp session se gate list / course form /
@@ -617,6 +623,7 @@ private fun HomeScreen(
 
     CompositionLocalProvider(
         LocalAcademicPolicyState provides policyState,
+        LocalAcademicCalendarState provides calendarState,
         LocalEvaluationGateAction provides {
             evaluationLauncher.launch(Intent(context, EvaluationActivity::class.java))
         },
@@ -849,6 +856,8 @@ private fun HomeScreen(
         // Single sheet instance for the whole app. Every entry point in the
         // policy package funnels through the same hoisted state.
         AcademicPolicyHost()
+        // Public academic calendar sheet, hosted once beside the policy sheet.
+        AcademicCalendarHost()
     }
 }
 
@@ -1419,6 +1428,7 @@ private fun PortalTopBar(
                         }
                     )
                     PolicyOverflowItem(onDismissMenu = { menuExpanded = false })
+                    AcademicCalendarOverflowItem(onDismissMenu = { menuExpanded = false })
                     ClassRemindersMenuItem(
                         rememberMe = rememberMe,
                         snackbarHostState = snackbarHostState
