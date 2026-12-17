@@ -5,299 +5,168 @@
 <h1 align="center">MyIULMS</h1>
 
 <p align="center">
-  <strong>A modern, unofficial Android client for Iqra University IULMS.</strong>
+  <strong>An unofficial Android companion for selected Iqra University IULMS services.</strong>
 </p>
 
 <p align="center">
   <img alt="Release v1.4.1" src="https://img.shields.io/badge/Release-v1.4.1-3fb950?style=for-the-badge">
   <img alt="Target SDK 37" src="https://img.shields.io/badge/Target%20SDK-Android%2037-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="347 unit tests passing" src="https://img.shields.io/badge/Unit%20Tests-347%20passing-3fb950?style=for-the-badge">
-  <a href="https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS/blob/main/LICENSE">
-    <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
-  </a>
+  <img alt="388 JVM tests" src="https://img.shields.io/badge/JVM%20Tests-388-3fb950?style=for-the-badge">
+  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
 </p>
+
+<p align="center">Kotlin · Jetpack Compose · Material 3 · OkHttp · Jsoup</p>
 
 <p align="center">
-  Kotlin · Jetpack Compose · Material 3 · OkHttp · Jsoup
-</p>
-
-<p align="center">
-  <a href="https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS/releases/tag/v1.4.1"><strong>⬇ Download v1.4.1 APK</strong></a>
-  ·
-  <a href="https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS/issues">Report an issue</a>
+  <a href="../../releases/tag/v1.4.1"><strong>⬇ Download v1.4.1 APK</strong></a>
+  · <a href="../../issues">Report an issue</a>
 </p>
 
 ---
 
-## MyIULMS: Your Academic Day, One Tap Away
+## A focused view of academic essentials
 
-Need to check your class, results, transcript, or fee vouchers? With the browser portal, that can mean going from login to the portal home, opening SIC, dismissing pop-ups, and then finding the page you need.
+MyIULMS is a native Android client for common IULMS tasks. It signs in directly to the university portal, presents returned information in a Compose interface, and does not run a separate MyIULMS server or student database.
 
-**MyIULMS brings the everyday academic essentials closer.** Open the app directly to your schedule, then move easily between attendance, results, transcript, and vouchers.
+The five primary destinations are fixed in this order:
 
-## Made for the things students check most
-
-- **Know what’s happening in class:** See whether a class is live or coming up, its duration, and the time remaining.
-- **Check attendance at a glance:** Open your attendance information without navigating through the wider portal.
-- **Keep results and records handy:** View results and transcript details, and share result, transcript, or schedule as an image.
-- **Track degree progress:** See completed credit hours and progress toward degree completion.
-- **Stay ahead of vouchers:** Review voucher due or overdue status and the total outstanding amount.
-
-**Less time finding the right page. More time getting on with your day.**
-
-MyIULMS is a focused companion for common student tasks. The university portal remains the place for its broader services; the app makes frequently checked academic information easier to reach.
-
----
-
-## Sign in knowing where your login goes
-
-The most common reason students hesitate is the password field: *where does my IULMS password go?* The sign-in screen answers that on the screen itself, before you type anything.
-
-- **Straight to the university.** Your registration number and password are sent over HTTPS directly to `iulms.edu.pk`, exactly as a browser would. MyIULMS has no server, no student database, no analytics and no tracking.
-- **Said once, plainly.** A single chip, *Direct HTTPS to iulms.edu.pk*, sits above the form. Tap it for a four-step explanation of the sign-in flow and a link to the [interactive guide](https://muhammmad-ashhad-ansari.github.io/MyIULMS/).
-- **Opt-in storage.** *Remember me* is off by default. Turned on, your login is kept encrypted on this phone only; turned off, it is not saved.
-- **Honest branding.** The screen uses the MyIULMS icon, not the university's crest, and states that the app is unofficial and not affiliated with Iqra University.
-
-The wording deliberately says the login *is* transmitted, to `iulms.edu.pk` and nowhere else, rather than "never leaves your phone". The full, source-checked account is in [Trust and privacy](#trust-and-privacy).
-
-> The redesigned sign-in screen, including the trust chip and the direct-destination explanation, ships in v1.3.0.
-
----
-
-## Core modules
-
-| Module | What you get |
+| Destination | What it provides |
 |---|---|
-| **Schedule** | Weekly classes and exams, weekday shortcut bar, class times with duration, room and faculty |
-| **Attendance** | Course-wise present/absent totals, percentage, expandable session records |
-| **Result** | Course marks, totals, grades, grade points, semester GPA, and academic insights |
-| **Transcript** | CGPA, courses, credit hours, grades, GPA values, and degree progress |
-| **Vouchers** | Fee amounts, due dates, due/overdue indicators, save or print as PDF |
-| **Class reminders** | Optional notification before each class (5, 10 or 15 minutes, your choice) and at class start, built on the phone from the cached schedule |
-| **Home-screen widget** | Your next class at a glance, from the encrypted offline schedule (Remember me on) |
+| **Schedule** | Weekly classes first, then exam schedule; class reminders and the next-class widget use the saved weekly timetable when available. |
+| **Attendance** | Overall and course-level attendance, session details, and attendance-risk guidance. |
+| **Result** | Semester result information and a separate, lazy-loaded **Midterm** view when the portal publishes it. |
+| **Transcript** | Portal transcript rows, CGPA, credit progress, and optional calculated insights. |
+| **Vouchers** | Outstanding vouchers with PDF/print handling when the portal provides it. |
 
-Across every module: **sign in with session recovery**, **password-manager support**, **shareable images**, and **light/dark themes** with a saved preference.
+The top-bar overflow menu also opens a public **Academic Calendar** sheet. It is intentionally the calendar’s only in-app entry point: the Schedule screen remains clean and starts with its Weekly Classes / Exam Schedule control, without a calendar strip, pill, or milestone card.
 
----
+Other capabilities include remembered credentials (opt-in), password-manager autofill, light and dark themes, pull-to-refresh, cached schedules for offline widget/reminder use, result/transcript/schedule sharing, a native faculty-evaluation flow, and a manual GitHub update check.
 
-## Design system
-
-The interface is built entirely in Jetpack Compose on Material 3, with the app's own light and dark colour schemes rather than wallpaper-derived colours.
-
-- **Tokens, not one-off values.** Spacing (4 to 32dp on a 4-point grid) and corner radii come from shared tokens in `ui/theme/UiTokens.kt`, so cards, fields and buttons line up across screens.
-- **One accent.** Brand blue is the only accent colour: primary buttons, links, focus states and toggles. Primary buttons keep their full brand colour with `onPrimary` text in both themes.
-- **Readable by default.** Text colours on the sign-in screen are chosen to stay at or above WCAG AA (4.5:1) for small text; secondary text is never faded below that to look "quieter".
-- **Keyboard-aware layouts.** The sign-in screen scrolls rather than squeezing, keeps the *Sign in* button visible above the keyboard, and compacts its header while you type.
-- **Considered motion and feedback.** Short staggered entrances, a subtle press scale with haptic feedback on the primary action, branded pull-to-refresh, and Android predictive back.
-- **Accessible controls.** 48dp touch targets for icon buttons, labelled icons, and on the sign-in screen a full-row *Remember me* toggle that screen readers announce as a switch.
-
----
-
-## How it works
+## Architecture
 
 <p align="center">
-  <img src="docs/images/iulms-client-architecture.png" alt="IULMS client application architecture: Compose screens, MainViewModel, IulmsClient, and university portal" width="1000">
+  <img src="docs/images/myiulms-architecture.svg" alt="Architecture diagram with distinct Compose UI, authenticated IULMS, and public academic-calendar lanes" width="1000">
 </p>
 
-The app signs in to the existing portal, keeps session cookies in memory, fetches authenticated pages with OkHttp, and parses HTML with Jsoup or transcript JSON with `org.json`. Results are held by the `MainViewModel` and rendered with Jetpack Compose. When a session expires the client signs in again and retries the request.
+The diagram is organized as three intentional lanes:
 
-Because it depends on IULMS page structures and endpoints, portal changes may require updates to the network or parsing code.
+- **Compose UI** — `MainActivity` hosts the five tabs, the `⋮` overflow entry, and one `AcademicCalendarSheet`. The Schedule tab stays focused on its Weekly Classes / Exam Schedule control.
+- **Authenticated IULMS** — `MainViewModel` coordinates signed-in screen state through `IulmsClient`; portal notices and midterm data remain memory-only. Private account data uses protected, owner-scoped storage.
+- **Public Academic Calendar** — its state and repository are isolated from the signed-in session. The no-cookie client reads the public page, parses it with Jsoup, and keeps only public calendar data in its own cache.
 
-### How MyIULMS handles sign-in and portal data
+This separation is a privacy boundary, not just a UI distinction: the academic calendar never receives portal cookies, credentials, portal interceptors, or the encrypted private caches.
 
-**[View the interactive guide](https://muhammmad-ashhad-ansari.github.io/MyIULMS/)** — a short, self-contained
-walkthrough of the app → portal → app flow. It shows that sign-in is sent directly to `iulms.edu.pk` over
-HTTPS, with no separate MyIULMS server in between. The guide uses invented sample data and sends no network requests.
+## Public academic calendar
 
----
+Open **Academic calendar** from the top-bar `⋮` menu on any tab. The modal sheet presents dynamically parsed term chips, an active-term progress card, a dated timeline, refresh feedback, a browser fallback, and one-tap handoff to the device calendar for an event. The app uses `Intent.ACTION_INSERT` for the calendar handoff and `Intent.ACTION_VIEW` for the browser fallback.
 
-## Build and run
+The source is the public [Iqra University academic calendar](https://iqra.edu.pk/academic-calendar/). Its dates are shown as tentative because the page is not a versioned API.
 
-### Requirements
-
-- Android Studio and Android SDK (compile SDK 37)
-- JDK 11 or newer
-- An existing IULMS student account to use the app
-
-```bash
-git clone https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS.git
-cd MyIULMS
+```mermaid
+flowchart LR
+    A[Open from top-bar ⋮] --> B[AcademicCalendarState]
+    B --> C{Fresh saved copy?}
+    C -- Yes --> D[Show cached public calendar]
+    C -- No or expired --> E[Anonymous fetch]
+    D --> F{Manual refresh?}
+    F -- Yes --> E
+    F -- No --> G[Calendar sheet]
+    E --> H{Usable parsed calendar?}
+    H -- Yes --> I[Atomic write academic_calendar.json]
+    I --> G
+    H -- No / network error --> J[Keep stale copy when present\nor show retry/browser fallback]
 ```
 
-### Debug APK
+Parsed public calendar data is stored as plain JSON in `filesDir/academic_calendar.json` through `AtomicFile`. A saved copy is considered fresh for 24 hours. Expired data can remain visible if a refresh fails; an empty or unrecognised page never overwrites a good cache. This cache is separate from sign-in, sign-out, account switching, and the encrypted portal caches.
 
-```bash
-./gradlew clean assembleDebug
-```
+## Privacy and storage
+
+**Sign-in goes directly to `iulms.edu.pk` over HTTPS.** The app has no intermediary application server, analytics, or student database. Portal authentication state lives only in memory.
+
+| Data | Stored only when appropriate | Storage boundary |
+|---|---|---|
+| Remembered sign-in | When **Remember me** is enabled | AndroidX `EncryptedSharedPreferences` backed by Android Keystore; excluded from backup. |
+| Weekly and exam schedules; profile photo | For the active remembered account | Owner-scoped AES-256-GCM cache under an Android Keystore key; excluded from backup. |
+| Midterm marks and portal notices | Never | Memory only; cleared with session transitions as appropriate. |
+| Public academic calendar | Independently of sign-in | Plain public JSON cache in `filesDir`; it contains no portal account data. |
+
+Sign-out ends the session and removes the private schedule/photo caches. It does not remove an opted-in remembered sign-in; sign in again with **Remember me** disabled, or uninstall the app, to remove it. Review any shared result, transcript, or schedule image before sending it, since it can contain account information.
+
+## Portal states and limitations
+
+IULMS pages are parsed from an external, unversioned portal and can change. The app handles three important cases explicitly:
+
+- A Cloudflare managed challenge is treated as a verification state. The app never solves or clicks CAPTCHA/Turnstile controls automatically.
+- Portal block, hold, restriction, or maintenance notices are surfaced as notices instead of being parsed as empty academic data. Notices stay in memory only.
+- Faculty evaluations can gate academic pages. The native evaluation flow submits only the student’s own choices, comments, and CAPTCHA response; it does not auto-submit or solve CAPTCHAs.
+
+Not every portal layout, historical record, voucher format, or account type has been verified. The public academic-calendar page can also change its HTML without notice; a stale cached copy is preferred to silently replacing it with an empty result.
+
+## Build and verify
+
+Requirements:
+
+- Android Studio with Android SDK Platform 37
+- A JDK compatible with the Android Gradle Plugin (Android Studio’s bundled JDK is recommended)
+- An IULMS account for live use; unit tests use sanitized fixtures and do not sign in to the live portal
 
 ```powershell
-.\gradlew.bat clean assembleDebug
+.\gradlew.bat :app:assembleDebug
+.\gradlew.bat testDebugUnitTest lintDebug
 ```
 
-Output: `app/build/outputs/apk/debug/app-debug.apk`
-
-### Release APK
+On macOS/Linux:
 
 ```bash
-./gradlew clean assembleRelease
+./gradlew :app:assembleDebug
+./gradlew testDebugUnitTest lintDebug
 ```
 
-```powershell
-.\gradlew.bat clean assembleRelease
-```
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Release builds are unsigned by default; use the established signing key for any distributed update and never commit keystores, credentials, APKs, or local signing configuration.
 
-> **Signing:** release builds are unsigned by default. Configure a keystore before distributing, and reuse the **same** key for every future update or existing installs cannot upgrade. Keep a secure backup; never commit it.
+At this revision, the JVM suite contains **39 suites and 388 tests**. It covers parser behavior, portal challenges and notices, schedules and reminders, encrypted cache ownership, midterm parsing, the public academic-calendar parser/cache, transcript analytics, evaluation logic, widget state, and presentation helpers. `lintDebug` is also part of the standard verification command.
 
-### Tests
-
-```bash
-./gradlew testDebugUnitTest
-```
-
-```powershell
-.\gradlew.bat testDebugUnitTest --rerun-tasks
-```
-
-347 JVM unit tests across 35 suites covering schedule interval maths, day-index arithmetic, the day chips' today pill, sticky-header highlight selection, class-reminder timing, portal and exam-schedule parsing, course-evaluation parsing, transcript analytics, attendance risk, the widget's next-class state, the encrypted cache envelopes (weekly, exam-schedule and profile-photo, including expiry, page classification and owner scoping), silent expired-session recovery decisions, share-text formatting, and the portal's Cloudflare challenge — detection, cookie bridging, session pairing, and single-flight serialization.
-
----
-
-## Project structure
+## Project map
 
 ```text
-MyIULMS/
-├── app/
-│   ├── src/main/
-│   │   ├── java/com/example/myiulms/
-│   │   │   ├── Iulms.kt                 # Portal client, models, parsers, secure store
-│   │   │   ├── MainActivity.kt          # App shell: tabs, navigation, module screens, share triggers
-│   │   │   ├── MainViewModel.kt         # Authentication and screen state
-│   │   │   ├── AppContainer.kt          # Shared, lazily created dependencies
-│   │   │   ├── PortalFormat.kt          # Display formats for portal dates and amounts
-│   │   │   ├── TranscriptAnalytics.kt   # Transcript and credit-hour calculations
-│   │   │   ├── ShareAcademic.kt         # Shareable result, transcript and schedule images
-│   │   │   ├── VoucherDownload.kt       # Voucher PDF saving and rendering
-│   │   │   ├── VoucherPrintActivity.kt  # Voucher preview and print screen
-│   │   │   ├── Evaluation*.kt           # Course-evaluation forms when the portal requires them
-│   │   │   ├── PortalChallenge.kt       # Cloudflare challenge detection, cookie bridge, one attempt at a time
-│   │   │   ├── PortalChallengeSolver.kt # Off-screen and interactive WebView verification
-│   │   │   ├── UpdateChecker.kt         # Public GitHub release check
-│   │   │   ├── alarms/                  # Class-reminder timing, notifications, alarm chain
-│   │   │   ├── data/                    # Encrypted offline weekly, exam-schedule and profile-photo caches
-│   │   │   ├── domain/attendance/       # Attendance-risk rules
-│   │   │   └── ui/
-│   │   │       ├── login/               # Sign-in screen and "how sign-in works" sheet
-│   │   │       ├── components/          # Shared controls: haptics, menu, pull-to-refresh
-│   │   │       ├── dashboard/           # Countdown card, schedule interval logic, alerts banner
-│   │   │       ├── widget/              # Next-class home-screen widget (Glance)
-│   │   │       ├── policy/              # Grading and scholarship reference sheet
-│   │   │       └── theme/               # Colours, typography, spacing and radius tokens
-│   │   ├── res/                         # Android resources
-│   │   └── AndroidManifest.xml
-│   ├── src/test/                        # JVM unit tests
-│   └── build.gradle.kts
-├── docs/
-│   ├── images/                          # App icon and architecture diagram
-│   └── student-trust-and-community-faq.md
-├── output/myiulms-data-flow-figure/     # Interactive sign-in guide, published to GitHub Pages
-├── gradle/                              # Gradle version catalog and wrapper config
-├── build.gradle.kts
-└── settings.gradle.kts
+app/src/main/java/com/example/myiulms/
+├── MainActivity.kt                   # Compose shell, tabs, top-bar overflow and hosts
+├── MainViewModel.kt                  # Authenticated portal/session and screen state
+├── AppContainer.kt                   # Process-wide dependencies
+├── Iulms.kt                          # Authenticated portal client, parsers and secure store
+├── data/
+│   ├── WeeklyScheduleRepository.kt   # Notice-aware weekly schedule/cache bridge
+│   ├── ExamScheduleRepository.kt     # Encrypted exam schedule cache
+│   ├── ProfilePhotoRepository.kt     # Encrypted profile-photo cache
+│   └── AcademicCalendarRepository.kt # Anonymous public fetch + AtomicFile cache
+├── domain/
+│   ├── calendar/AcademicCalendar.kt  # Pure public-calendar parsing and date logic
+│   ├── portal/PortalNotice.kt        # Dynamic portal-notice detection
+│   └── result/MidtermResult.kt       # Midterm recognition and parsing
+├── ui/
+│   ├── calendar/                     # Calendar sheet, state, intents and menu entry
+│   ├── dashboard/                    # Schedule presentation and interval logic
+│   ├── login/                        # Sign-in UI and explanation sheet
+│   ├── widget/                       # Next-class Glance widget
+│   └── theme/                        # Material 3 colour, type, spacing and radius tokens
+└── alarms/                           # Alarm chain, reminders and receiver
 ```
-
----
 
 ## Technology
 
 | Area | Technology |
 |---|---|
-| Language | Kotlin 2.2.10 |
-| Android UI | Jetpack Compose (BOM 2026.02.01), Material 3 |
-| State | Android ViewModel and Compose state |
-| Home-screen widget | Jetpack Glance 1.2 |
-| Networking | OkHttp 4.12 |
-| HTML parsing | Jsoup 1.17 |
-| JSON parsing | `org.json` |
-| Async work | Kotlin Coroutines 1.8 |
-| Credential storage | AndroidX Security Crypto 1.1 (`EncryptedSharedPreferences`) |
-| Offline schedule caches | AES-256-GCM with an Android Keystore key |
-| Minimum Android | 8.0 (API 26) |
-| Target SDK | Android API 37 |
-
----
-
-## Trust and privacy
-
-**MyIULMS is unofficial.** It is a student project, not built or approved by Iqra University, and not a replacement for IULMS.
-
-**Where your login goes.** Signing in sends your registration number and password over HTTPS to `iulms.edu.pk`, exactly as a browser would. MyIULMS has no server and no student database, so nothing is sent to the project or any third party. Credentials are entered by you and are never hard-coded in source. The app needs internet access. If you turn on class reminders, it also asks to post notifications (Android 13+) and for exact-alarm access (granted in Settings), and it holds the run-at-startup permission only to re-arm the next reminder after a reboot. Reminders are built on the phone from the cached schedule — nothing is sent anywhere. No analytics, telemetry, or crash reporting.
-
-**What is stored on your device.**
-
-| | Remember me **on** | Remember me **off** |
-|---|---|---|
-| Credentials on disk | Yes, via AndroidX `EncryptedSharedPreferences` backed by Android Keystore | Nothing is written to disk |
-| Included in cloud backup / phone transfer | No — excluded by the app's backup rules | Not applicable |
-| Session cookies | Memory only, cleared on sign-out | Memory only |
-| Weekly class schedule (for the home-screen widget) | Yes, as an AES-256-GCM file under its own Android Keystore key, excluded from backup | Nothing is written to disk |
-| Exam schedule (for the Exam sub-tab) | Yes, as a second AES-256-GCM file under the same Android Keystore key, excluded from backup; removed when the portal stops publishing it, and dropped 14 days after the last exam date | Nothing is written to disk |
-| IULMS profile photo (for the top-bar logo flip) | Yes, as a third AES-256-GCM file under the same key, excluded from backup; saved only after you tap the logo | Nothing is written to disk |
-
-This protects a lost or backed-up phone well. It does **not** protect a rooted device, or one running software that can read app files, and no app can promise credentials can never leak. Signing out deletes the cached schedules and photo and their key, and signing in to a different account discards the previous account's copies. Signing out ends the session but does **not** delete remembered credentials — log in again with "Remember me" unticked, or uninstall, to remove them.
-
-**Before you share.** Result, transcript, and schedule images include your **name**. Check an image before posting it. The app does not block screenshots.
-
-**Portal dependency.** Everything shown comes from IULMS, fetched when you open a screen. The only things kept offline (Remember me on) are the last weekly schedule, so the widget can show your next class, the last exam schedule, so the Exam sub-tab can show a saved copy when the portal cannot be reached, and the student's profile photo, which the top-bar logo flips to show. The schedules update whenever the app loads them; the exam copy is deleted once the portal confirms no exam schedule is published, and expires two weeks after the last exam date. The photo is fetched only after you tap the logo, at most once per session, and is never refreshed in the background. If the portal is down or its pages change, parts of the app will stop working until updated.
-
-**Signing.** The released APK uses the project's Android debug certificate:
-
-```text
-SHA-256: fc27702dc58fa23597ea983a9227db642b3510b2b29c12c342d24a979d19aaa3
-```
-
-This identifies **which certificate signed the file**, so you can confirm an update came from the same source as the version you already have. It does not certify the publisher, does not imply any Iqra University affiliation, and is not a security audit.
-
-Full detail, including exactly what the app does and does not do with your data, is in [docs/student-trust-and-community-faq.md](docs/student-trust-and-community-faq.md). Prefer to read the code first? [Build it yourself](#debug-apk).
-
-> ### ⚠️ Local-only handoff file
->
-> `AI_HANDOFF.md` is a working artifact for AI-assisted sessions and is **deliberately excluded from version control** via `.git/info/exclude`. It is never committed and never published.
->
-> That exclusion is clone-local, so **a fresh clone will show it as untracked.** Add an `AI_HANDOFF.md` line to the shared `.gitignore` if you want it ignored everywhere.
->
-> Never commit keystores, `local.properties`, `.env` files, or captured session data.
-
----
-
-## Academic policy reference
-
-Main Campus grading scales and merit-scholarship criteria are available in-app as a **read-only reference** — open it from the dashboard overflow menu or the header action on the Result and Transcript tabs.
-
-It is display-only. It does not evaluate pass/fail, degree eligibility, or scholarship entitlement, and your portal result remains the record of your grades. Figures were transcribed from published university material; where this and the Office of the Registrar or the official handbook disagree, **the official source wins**.
-
----
-
-## Limitations
-
-- IULMS HTML and JSON changes can affect data loading.
-- Portal account types and historical records vary; not every variation is supported.
-- Voucher availability and output depend on what IULMS returns for the signed-in account.
-- Layout figures quoted here are computed from design tokens, not measured on physical hardware.
-
----
+| Language and UI | Kotlin 2.2.10, Jetpack Compose, Material 3 |
+| Android target | min SDK 26 · target/compile SDK 37 |
+| Networking and parsing | OkHttp 4.12, Jsoup 1.17, `org.json`, Kotlin serialization |
+| State and async work | Android ViewModel, Compose state, Kotlin Coroutines |
+| Local protection | Android Keystore, AndroidX Security Crypto, AES-256-GCM cache envelope |
+| Widget | Jetpack Glance 1.2 |
 
 ## Contributing
 
-Issues and pull requests are welcome. Include the affected screen and what happened. **Do not include passwords, session cookies, tokens, or any private account information.**
-
----
+Issues and pull requests are welcome. Include the affected screen, expected behavior, and what happened. Never include passwords, tokens, account identifiers, or private portal responses.
 
 ## Disclaimer and license
 
-MyIULMS is an unofficial student project, not affiliated with Iqra University. Iqra University, IULMS, and their names and marks belong to their respective owners. The app depends on the university portal and may be affected by changes to it.
-
-Source available under the [MIT License](LICENSE). University names, marks, and other third-party assets are not granted additional rights by that license.
-
----
-
-<p align="center">Made by <strong>Muhammad Ashhad</strong> as an independent project.</p>
+MyIULMS is an unofficial student project and is not affiliated with Iqra University. Iqra University, IULMS, and related names and marks belong to their respective owners. Source is available under the [MIT License](LICENSE); that license does not grant additional rights to third-party names or marks.

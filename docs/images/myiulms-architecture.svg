@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1160" viewBox="0 0 1600 1160" role="img" aria-labelledby="diagram-title diagram-description">
+  <title id="diagram-title">MyIULMS architecture: isolated portal and public-calendar data paths</title>
+  <desc id="diagram-description">A three-lane architecture diagram. The Compose UI lane includes the top-bar overflow menu, a clean Schedule tab and the Academic Calendar sheet. The authenticated IULMS lane shows MainViewModel, IulmsClient, portal notices and midterms held in memory, plus protected private storage. The independent public calendar lane shows a no-cookie HTTP client, Jsoup parsing, AtomicFile cache, and system calendar and browser intents.</desc>
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071827"/><stop offset="1" stop-color="#102d49"/></linearGradient>
+    <linearGradient id="ui-card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1f4e83"/><stop offset="1" stop-color="#153558"/></linearGradient>
+    <linearGradient id="auth-card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3f347b"/><stop offset="1" stop-color="#262351"/></linearGradient>
+    <linearGradient id="public-card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0d6b67"/><stop offset="1" stop-color="#0d494c"/></linearGradient>
+    <filter id="lift" x="-15%" y="-20%" width="130%" height="145%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#020a13" flood-opacity=".42"/></filter>
+    <marker id="arrow-ui" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0L12 6L0 12z" fill="#80bbff"/></marker>
+    <marker id="arrow-auth" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0L12 6L0 12z" fill="#b6a0ff"/></marker>
+    <marker id="arrow-public" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0L12 6L0 12z" fill="#4de1cf"/></marker>
+    <style>
+      .h1 { font: 700 48px Arial, Helvetica, sans-serif; fill: #f7faff; letter-spacing: -.8px; }
+      .deck { font: 400 22px Arial, Helvetica, sans-serif; fill: #b8cce4; }
+      .lane { font: 700 18px Arial, Helvetica, sans-serif; letter-spacing: 2px; }
+      .kicker { font: 700 14px Arial, Helvetica, sans-serif; letter-spacing: 1.5px; fill: #d6e6f8; }
+      .node { font: 700 23px Arial, Helvetica, sans-serif; fill: #f8fbff; }
+      .body { font: 400 17px Arial, Helvetica, sans-serif; fill: #d4e0ef; }
+      .small { font: 400 15px Arial, Helvetica, sans-serif; fill: #c6d6e8; }
+      .arrowlabel { font: 600 15px Arial, Helvetica, sans-serif; fill: #c4d7ea; }
+      .pill { font: 700 14px Arial, Helvetica, sans-serif; fill: #e9f7ff; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1160" fill="url(#page)"/>
+  <rect x="62" y="48" width="8" height="80" rx="4" fill="#4de1cf"/>
+  <text x="98" y="82" class="h1">MyIULMS architecture</text>
+  <text x="98" y="116" class="deck">Two trust boundaries: authenticated IULMS data stays private; the public academic calendar never joins that session.</text>
+
+  <!-- UI lane -->
+  <rect x="60" y="164" width="1480" height="242" rx="28" fill="#0c2843" stroke="#3679ba" stroke-width="2"/>
+  <text x="94" y="204" class="lane" fill="#80bbff">01 · COMPOSE UI</text>
+  <rect x="94" y="228" width="300" height="140" rx="18" fill="url(#ui-card)" filter="url(#lift)"/>
+  <text x="120" y="264" class="kicker">MAINACTIVITY</text>
+  <text x="120" y="299" class="node">Five-tab home</text>
+  <text x="120" y="327" class="body">Schedule · Attendance · Result</text>
+  <text x="120" y="351" class="small">Transcript · Vouchers</text>
+  <rect x="426" y="228" width="306" height="140" rx="18" fill="#153d66" stroke="#4d91d4" stroke-width="1.5"/>
+  <text x="452" y="264" class="kicker">SCHEDULE TAB</text>
+  <text x="452" y="299" class="node">Weekly / Exam control</text>
+  <text x="452" y="327" class="body">Clean primary surface</text>
+  <text x="452" y="351" class="small">No calendar pill, strip, or card</text>
+  <rect x="764" y="228" width="306" height="140" rx="18" fill="#173f69" stroke="#4d91d4" stroke-width="1.5"/>
+  <text x="790" y="264" class="kicker">TOP BAR · ⋮</text>
+  <text x="790" y="299" class="node">Academic calendar</text>
+  <text x="790" y="327" class="body">Overflow menu entry</text>
+  <text x="790" y="351" class="small">Available from every tab</text>
+  <rect x="1102" y="228" width="402" height="140" rx="18" fill="#16415e" stroke="#4de1cf" stroke-width="1.5"/>
+  <text x="1128" y="264" class="kicker">ACADEMICCALENDARSHEET</text>
+  <text x="1128" y="299" class="node">Modal timeline</text>
+  <text x="1128" y="327" class="body">Term chips · progress · events</text>
+  <text x="1128" y="351" class="small">Refresh, system-calendar and browser actions</text>
+  <line x1="1070" y1="298" x2="1090" y2="298" stroke="#80bbff" stroke-width="3" marker-end="url(#arrow-ui)"/>
+  <text x="970" y="218" class="arrowlabel">open</text>
+
+  <!-- Authenticated lane -->
+  <rect x="60" y="442" width="1480" height="326" rx="28" fill="#211e47" stroke="#7465c6" stroke-width="2"/>
+  <text x="94" y="482" class="lane" fill="#b6a0ff">02 · AUTHENTICATED PORTAL PATH</text>
+  <rect x="94" y="512" width="282" height="184" rx="18" fill="url(#auth-card)" filter="url(#lift)"/>
+  <text x="120" y="548" class="kicker">MAINVIEWMODEL</text>
+  <text x="120" y="583" class="node">Screen &amp; session state</text>
+  <text x="120" y="612" class="body">Sign-in, loading and errors</text>
+  <text x="120" y="638" class="small">Portal notices + midterms</text>
+  <text x="120" y="661" class="small">memory only · never cached</text>
+  <line x1="376" y1="604" x2="446" y2="604" stroke="#b6a0ff" stroke-width="4" marker-end="url(#arrow-auth)"/>
+  <text x="383" y="584" class="arrowlabel">authenticated calls</text>
+  <rect x="468" y="512" width="286" height="184" rx="18" fill="url(#auth-card)" filter="url(#lift)"/>
+  <text x="494" y="548" class="kicker">IULMSCLIENT</text>
+  <text x="494" y="583" class="node">Portal client</text>
+  <text x="494" y="612" class="body">In-memory authenticated session</text>
+  <text x="494" y="638" class="small">Parsers · session recovery</text>
+  <text x="494" y="661" class="small">Challenge solver when required</text>
+  <line x1="754" y1="604" x2="824" y2="604" stroke="#b6a0ff" stroke-width="4" marker-end="url(#arrow-auth)"/>
+  <rect x="846" y="512" width="288" height="184" rx="18" fill="#42358a" filter="url(#lift)"/>
+  <text x="872" y="548" class="kicker">IULMS.EDU.PK</text>
+  <text x="872" y="583" class="node">University portal</text>
+  <text x="872" y="612" class="body">Authenticated HTML / JSON</text>
+  <text x="872" y="638" class="small">Notices stop empty-data parsing</text>
+  <text x="872" y="661" class="small">Evaluation gate is explicit state</text>
+  <path d="M235 696V724H1240V646" fill="none" stroke="#9b8aee" stroke-width="3" stroke-dasharray="8 7" marker-end="url(#arrow-auth)"/>
+  <rect x="1170" y="512" width="334" height="184" rx="18" fill="#302b61" stroke="#7465c6" stroke-width="1.5"/>
+  <text x="1196" y="548" class="kicker">PRIVATE LOCAL STORAGE</text>
+  <text x="1196" y="583" class="node">Protected, owner-scoped</text>
+  <text x="1196" y="612" class="body">SecureStore · encrypted caches</text>
+  <text x="1196" y="638" class="small">Weekly + exam schedules · photo</text>
+  <text x="1196" y="661" class="small">Widget and reminder chain read schedules</text>
+  <text x="318" y="748" class="arrowlabel">private caches are separate from the public calendar cache</text>
+
+  <!-- Public calendar lane -->
+  <rect x="60" y="804" width="1480" height="294" rx="28" fill="#092f38" stroke="#2db7a9" stroke-width="2"/>
+  <text x="94" y="844" class="lane" fill="#4de1cf">03 · PUBLIC ACADEMIC-CALENDAR PATH</text>
+  <rect x="94" y="872" width="248" height="176" rx="18" fill="url(#public-card)" filter="url(#lift)"/>
+  <text x="120" y="908" class="kicker">ACADEMICCALENDARSTATE</text>
+  <text x="120" y="943" class="node">Cache-first sheet state</text>
+  <text x="120" y="972" class="body">Fresh cache: show immediately</text>
+  <text x="120" y="997" class="small">Manual refresh: force network</text>
+  <text x="120" y="1021" class="small">Failure keeps stale calendar</text>
+  <line x1="342" y1="960" x2="402" y2="960" stroke="#4de1cf" stroke-width="4" marker-end="url(#arrow-public)"/>
+  <rect x="424" y="872" width="270" height="176" rx="18" fill="url(#public-card)" filter="url(#lift)"/>
+  <text x="450" y="908" class="kicker">REPOSITORY</text>
+  <text x="450" y="943" class="node">Anonymous HTTP</text>
+  <text x="450" y="972" class="body">CookieJar.NO_COOKIES</text>
+  <text x="450" y="997" class="small">No portal session / credentials</text>
+  <text x="450" y="1021" class="small">No portal interceptors</text>
+  <line x1="694" y1="960" x2="754" y2="960" stroke="#4de1cf" stroke-width="4" marker-end="url(#arrow-public)"/>
+  <rect x="776" y="872" width="264" height="176" rx="18" fill="#14615e" filter="url(#lift)"/>
+  <text x="802" y="908" class="kicker">IQRA.EDU.PK</text>
+  <text x="802" y="943" class="node">Public calendar page</text>
+  <text x="802" y="972" class="body">Jsoup term + date parser</text>
+  <text x="802" y="997" class="small">Unrecognised HTML is failure</text>
+  <text x="802" y="1021" class="small">Never replaces good saved data</text>
+  <path d="M908 1048V1064H1170V1018" fill="none" stroke="#4de1cf" stroke-width="4" marker-end="url(#arrow-public)"/>
+  <rect x="1062" y="872" width="240" height="176" rx="18" fill="#115253" stroke="#4de1cf" stroke-width="1.5"/>
+  <text x="1088" y="908" class="kicker">PUBLIC CACHE</text>
+  <text x="1088" y="943" class="node">AtomicFile JSON</text>
+  <text x="1088" y="972" class="body">academic_calendar.json</text>
+  <text x="1088" y="997" class="small">filesDir · 24-hour TTL</text>
+  <text x="1088" y="1021" class="small">Independent of sign-in</text>
+  <rect x="1324" y="872" width="180" height="176" rx="18" fill="#0d4348" stroke="#2db7a9" stroke-width="1.5"/>
+  <text x="1350" y="908" class="kicker">HANDOFFS</text>
+  <text x="1350" y="943" class="node">System intents</text>
+  <text x="1350" y="972" class="small">ACTION_INSERT</text>
+  <text x="1350" y="995" class="small">Device calendar</text>
+  <text x="1350" y="1021" class="small">ACTION_VIEW browser</text>
+  <line x1="1302" y1="960" x2="1314" y2="960" stroke="#4de1cf" stroke-width="3" marker-end="url(#arrow-public)"/>
+
+  <rect x="60" y="1120" width="1480" height="1" fill="#31516d"/>
+  <text x="94" y="1148" class="small">The public calendar is deliberately isolated from authenticated IULMS traffic and private, encrypted account caches.</text>
+</svg>
