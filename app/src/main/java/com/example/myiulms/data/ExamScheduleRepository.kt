@@ -5,6 +5,8 @@ import com.example.myiulms.ExamSchedule
 import com.example.myiulms.ExamScheduleEntry
 import com.example.myiulms.IulmsClient
 import com.example.myiulms.IulmsSession
+import com.example.myiulms.domain.portal.PortalNoticeException
+import com.example.myiulms.domain.portal.detectPortalNotice
 import com.example.myiulms.parseExamSchedule
 import com.example.myiulms.parsePortalDate
 import com.example.myiulms.ui.dashboard.CampusZone
@@ -200,6 +202,10 @@ class ExamScheduleRepository(
     suspend fun refreshExamSchedule(): ExamSchedule = withContext(Dispatchers.IO) {
         val owner = activeOwnerHash
         val html = client.getHtml(EXAM_SCHEDULE_PATH)
+        // A block/hold page must not be classified as a withdrawn exam schedule
+        // and wipe the saved copy. Leave the cache untouched and let the UI show
+        // the portal's own notice instead.
+        detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
         val parsed = parseExamSchedule(html)
         when (classifyExamSchedulePage(html, parsed)) {
             ExamScheduleFetch.Published -> {

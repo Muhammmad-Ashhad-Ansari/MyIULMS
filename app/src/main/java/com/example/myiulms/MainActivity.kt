@@ -150,6 +150,8 @@ import com.example.myiulms.domain.attendance.assessAttendance
 import com.example.myiulms.domain.attendance.AttendanceRisk
 import com.example.myiulms.domain.attendance.AttendanceLevel
 import com.example.myiulms.domain.attendance.edpCodeOf
+import com.example.myiulms.domain.portal.PortalNotice
+import com.example.myiulms.domain.portal.PortalNoticeKind
 import com.example.myiulms.domain.result.MidtermCourseRow
 import com.example.myiulms.domain.result.MidtermResult
 import com.example.myiulms.ui.components.InfoIconButton
@@ -559,26 +561,42 @@ private fun HomeScreen(
     LaunchedEffect(settledPage, resultSubTab, vm.loggedIn) {
         if (!vm.loggedIn) return@LaunchedEffect
         when (settledPage) {
-            0 -> if (!vm.schedulesSynced || vm.examSchedule == null || vm.weeklySchedule == null) {
-                vm.loadSchedules()
+            0 -> {
+                val state = vm.screenStateFor(SCHEDULE_PAGE)
+                if (state.portalNotice == null &&
+                    (!vm.schedulesSynced || vm.examSchedule == null || vm.weeklySchedule == null)
+                ) {
+                    vm.loadSchedules()
+                }
             }
-            1 -> if (vm.attendance == null) vm.loadAttendance()
+            1 -> {
+                val state = vm.screenStateFor(1)
+                if (vm.attendance == null && state.portalNotice == null) vm.loadAttendance()
+            }
             2 -> if (resultSubTab == RESULT_SUB_MIDTERM) {
                 // Lazy: only fetched once the student opens the Midterm sub-tab.
-                // Never auto-retry an existing error; pull/retry does that.
+                // Never auto-retry an existing error or portal notice; pull/retry does that.
                 val midtermState = vm.screenStateFor(MIDTERM_SCREEN)
                 if (vm.midtermResult == null &&
                     !midtermState.loading &&
                     midtermState.error == null &&
-                    !midtermState.portalActionRequired
+                    !midtermState.portalActionRequired &&
+                    midtermState.portalNotice == null
                 ) {
                     vm.loadMidtermResult()
                 }
-            } else if (vm.examResult == null) {
-                vm.loadExamResult()
+            } else {
+                val state = vm.screenStateFor(RESULTS_PAGE)
+                if (vm.examResult == null && state.portalNotice == null) vm.loadExamResult()
             }
-            3 -> if (vm.transcript == null) vm.loadTranscript()
-            4 -> if (vm.vouchers == null) vm.loadVouchers()
+            3 -> {
+                val state = vm.screenStateFor(3)
+                if (vm.transcript == null && state.portalNotice == null) vm.loadTranscript()
+            }
+            4 -> {
+                val state = vm.screenStateFor(4)
+                if (vm.vouchers == null && state.portalNotice == null) vm.loadVouchers()
+            }
         }
     }
 
@@ -601,7 +619,8 @@ private fun HomeScreen(
         LocalAcademicPolicyState provides policyState,
         LocalEvaluationGateAction provides {
             evaluationLauncher.launch(Intent(context, EvaluationActivity::class.java))
-        }
+        },
+        LocalPortalLogoutAction provides vm::logout
     ) {
         Scaffold(
             topBar = {
@@ -662,8 +681,11 @@ private fun HomeScreen(
                         bottom = 0.dp
                     )
             ) {
+                val activeNotice = screenState.portalNotice ?: vm.portalNotice
                 if (hasData && screenState.error != null) {
                     ErrorBanner(screenState.error, onRetry = { vm.refresh(activeRefreshIndex) })
+                } else if (hasData && activeNotice != null) {
+                    PortalNoticeBanner(activeNotice, onRetry = { vm.refresh(activeRefreshIndex) })
                 }
                 if (settledPage == 4 && vm.voucherActionError != null) {
                     ErrorBanner(
@@ -5778,6 +5800,11 @@ private fun EmptyState(icon: ImageVector, title: String, body: String) {
 // se sab cover karta hai).
 val LocalEvaluationGateAction = staticCompositionLocalOf<() -> Unit> { {} }
 
+// Sign-out action for the portal-notice state, provided by HomeScreen so every
+// account/schedule/table screen can offer retry + sign out without threading a
+// callback through all of their signatures.
+val LocalPortalLogoutAction = staticCompositionLocalOf<() -> Unit> { {} }
+
 // "Evaluations required" — actionable state, error nahi. Portal har authenticated
 // page ko gate par redirect karta hai jab tak student saare pending course
 // evaluations complete nahi karta. Is card ke neeche ka data genuinely
@@ -5877,6 +5904,11 @@ private fun LoadStateContent(
         FacultyEvaluationGateState(onGateAction = LocalEvaluationGateAction.current)
         return
     }
+    val notice = state.portalNotice
+    if (notice != null) {
+        PortalNoticeState(notice = notice, onRetry = onRetry)
+        return
+    }
     val error = state.error
     if (error == null) {
         LoadingPlaceholder(loadingText)
@@ -5907,6 +5939,153 @@ private fun LoadStateContent(
                     .heightIn(min = maxHeight)
                     .padding(24.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun PortalNoticeState(
+    notice: PortalNotice,
+    onRetry: () -> Unit
+) {
+    val onLogout = LocalPortalLogoutAction.current
+    val title = when (notice.kind) {
+        PortalNoticeKind.Blocked -> "Portal access restricted"
+        PortalNoticeKind.Restricted -> "Portal notice"
+        PortalNoticeKind.Notice -> "Portal notice"
+    }
+    val explanation = when (notice.kind) {
+        PortalNoticeKind.Blocked ->
+            "IULMS returned a notice instead of this data. Access to this section is currently blocked or held by the portal."
+        PortalNoticeKind.Restricted ->
+            "IULMS returned a notice instead of this data."
+        PortalNoticeKind.Notice ->
+            "IULMS is not providing this data right now."
+    }
+    val manualPull = remember { ManualPull() }
+    LaunchedEffect(notice) { manualPull.pulled = false }
+    MyIulmsPullToRefresh(
+        isRefreshing = manualPull.pulled,
+        onRefresh = { manualPull.pulled = true; onRetry() },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    shape = RoundedCornerShape(AppRadius.Large),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.Md)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = explanation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            shape = RoundedCornerShape(AppRadius.Medium)
+                        ) {
+                            Text(
+                                text = notice.message,
+                                modifier = Modifier.padding(AppSpacing.Md),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        Text(
+                            text = "You can try again, sign out, or keep using any saved sections and other tabs.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(
+                            onClick = onRetry,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(AppRadius.Medium)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(AppSpacing.Sm))
+                            Text("Try again")
+                        }
+                        TextButton(
+                            onClick = onLogout,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null)
+                            Spacer(Modifier.width(AppSpacing.Sm))
+                            Text("Sign out")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortalNoticeBanner(
+    notice: PortalNotice,
+    onRetry: (() -> Unit)? = null
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = AppSpacing.Sm)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(AppRadius.Medium)
+    ) {
+        Row(
+            modifier = Modifier.padding(AppSpacing.Md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.Info, contentDescription = null)
+            Spacer(Modifier.width(AppSpacing.Sm))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Portal notice",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    text = notice.message,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            if (onRetry != null) {
+                Spacer(Modifier.width(AppSpacing.Sm))
+                TextButton(onClick = onRetry) {
+                    Text("Retry")
+                }
+            }
         }
     }
 }

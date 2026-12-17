@@ -7,6 +7,7 @@ import com.example.myiulms.alarms.ClassAlertWork
 import com.example.myiulms.data.ExamScheduleRepository
 import com.example.myiulms.data.PortalRepository
 import com.example.myiulms.data.ProfilePhotoRepository
+import com.example.myiulms.data.WeeklyScheduleRepository
 
 /**
  * The app's shared dependencies, one instance each per process.
@@ -34,6 +35,12 @@ class AppContainer(app: Application) {
      * lock are shared by the app, the widget and the alarm receiver.
      */
     val portal: PortalRepository by lazy { PortalRepository(app) { client } }
+
+    /**
+     * Notice-aware weekly-schedule fetch/cache, sharing [portal]'s cache file
+     * and owner rules so the widget and alarms see the same saved timetable.
+     */
+    val weeklyScheduleRepo: WeeklyScheduleRepository by lazy { WeeklyScheduleRepository(app) { client } }
 
     /**
      * Encrypted exam-schedule cache, in the same directory and under the same

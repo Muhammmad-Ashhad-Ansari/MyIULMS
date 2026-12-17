@@ -17,8 +17,12 @@ import com.example.myiulms.data.ExamScheduleRepository
 import com.example.myiulms.data.PortalRepository
 import com.example.myiulms.data.ProfilePhotoRepository
 import com.example.myiulms.data.ProfilePhotoUnavailableException
+import com.example.myiulms.data.WeeklyScheduleRepository
 import com.example.myiulms.data.photoBytes
 import com.example.myiulms.data.toModel
+import com.example.myiulms.domain.portal.PortalNotice
+import com.example.myiulms.domain.portal.PortalNoticeException
+import com.example.myiulms.domain.portal.detectPortalNotice
 import com.example.myiulms.domain.result.MidtermParseOutcome
 import com.example.myiulms.domain.result.MidtermResult
 import com.example.myiulms.domain.result.parseMidtermResult
@@ -70,6 +74,7 @@ class MainViewModel(
     private val client: IulmsClient,
     private val store: SecureStore,
     private val portal: PortalRepository,
+    private val weeklyRepo: WeeklyScheduleRepository,
     private val examRepo: ExamScheduleRepository,
     private val photoRepo: ProfilePhotoRepository
 ) : AndroidViewModel(app) {
@@ -84,6 +89,7 @@ class MainViewModel(
                     app.container.client,
                     app.container.secureStore,
                     app.container.portal,
+                    app.container.weeklyScheduleRepo,
                     app.container.examScheduleRepo,
                     app.container.profilePhotoRepo
                 )
@@ -156,6 +162,12 @@ class MainViewModel(
     // clear sirf logout ya onEvaluationReturned() karta hai. Session expire nahi
     // hua hota is waqt — loggedIn alag rehta hai.
     var evaluationRequired by mutableStateOf(false)
+        private set
+    /**
+     * Latest notice/block page returned by the portal, kept in memory only for
+     * this session and cleared on sign-out or when a later response succeeds.
+     */
+    var portalNotice by mutableStateOf<PortalNotice?>(null)
         private set
     var loading by mutableStateOf(false)
         private set
@@ -367,7 +379,7 @@ class MainViewModel(
     }
 
     private suspend fun restoreSavedSchedule(username: String) {
-        val weekly = runCatching { portal.cachedWeeklyScheduleFor(username) }.getOrNull()
+        val weekly = runCatching { weeklyRepo.cachedWeeklyScheduleFor(username) }.getOrNull()
         val exams = runCatching { examRepo.cachedExamScheduleFor(username) }.getOrNull()
         if (weekly == null && exams == null) return
         if (loggedIn) {
@@ -467,6 +479,7 @@ class MainViewModel(
                 }
                 val now = System.currentTimeMillis()
                 updateScreenState(screen) { screenStateSuccess() }
+                portalNotice = null
                 automaticVerificationCycles = 0
                 if (showRefreshFeedback) lastUpdatedAt = now
             } catch (e: CancellationException) {
@@ -478,6 +491,12 @@ class MainViewModel(
                 // Screen state ke through hi "Faculty evaluations required" card aata hai.
                 evaluationRequired = true
                 updateScreenState(screen) { screenStateGate() }
+            } catch (e: PortalNoticeException) {
+                // The portal answered with a block/hold notice instead of the
+                // expected page. Show its own message, never an empty state or
+                // raw parser text; leave existing cached data on screen.
+                portalNotice = e.notice
+                updateScreenState(screen) { screenStateNotice(e.notice) }
             } catch (e: NotLoggedInException) {
                 val message = "Session expired. Please sign in again."
                 errorMsg = message
@@ -545,6 +564,7 @@ class MainViewModel(
         PortalUserAgent.ensureResolved(getApplication())
         portalVerifying = false
         var gatedDuringHomeFetch = false
+        var homeNotice: PortalNotice? = null
         val loginResult = try {
             withContext(Dispatchers.IO) {
                 val ok = client.login(user, pass)
@@ -554,6 +574,11 @@ class MainViewModel(
                 } else {
                     try {
                         val homeHtml = client.getHtml("/")
+                        // The portal can sign the session in and then serve a
+                        // block/hold notice on the home page. Keep its message
+                        // in memory so Home opens calm and informed instead of
+                        // looking empty or broken.
+                        homeNotice = detectPortalNotice(homeHtml)
                         Pair(true, parseStudentIdentity(homeHtml))
                     } catch (e: EvaluationRequiredException) {
                         // Login kaamyab lekin home par gate redirect: yahan rokna zaroori
@@ -604,14 +629,17 @@ class MainViewModel(
             // Before loggedIn: neither cache may show another account's data.
             withContext(Dispatchers.IO) {
                 portal.setActiveOwner(user, persist = remember)
+                weeklyRepo.setActiveOwner(user, persist = remember)
                 examRepo.setActiveOwner(user, persist = remember)
                 photoRepo.setActiveOwner(user, persist = remember)
             }
+            portalNotice = homeNotice
             loggedIn = true
             sessionEpoch++
             return SignInOutcome.SignedIn
         } else {
-            errorMsg = "Sign in failed. Check your registration number and password."
+            errorMsg = "Sign in failed. Check your registration number and password. " +
+                "If your account is blocked or on hold, contact your department."
             // Credentials rejected: the saved copy must not stay on screen.
             offlineSession = false
             return SignInOutcome.Rejected
@@ -783,8 +811,10 @@ class MainViewModel(
         automaticVerificationCycles = 0
         // Portal caches bhi: agla account kisi aur ka schedule na dekhe.
         portal.clear()
+        weeklyRepo.clear()
         examRepo.clear()
         photoRepo.clear()
+        portalNotice = null
         errorMsg = null
         // loggedIn-setter: offlineSession=false + clearSessionState() — stale
         // schedule/attendance/transcript aur "last updated" sab gir jate hain,
@@ -821,13 +851,17 @@ class MainViewModel(
         _studentIdentity.value = null
         resetStudentPhoto()
         evaluationRequired = false
+        portalNotice = null
+        weeklyRepo.clear()
         // "Last updated" note bhi purane session ka na rahe (logout/expiry).
         lastUpdatedAt = null
     }
 
     fun loadExamResult(showRefreshFeedback: Boolean = false) = launchScreenTask(2, showRefreshFeedback) {
         examResult = withContext(Dispatchers.IO) {
-            parseExamResult(client.getHtml("/sic/examresult.php"))
+            val html = client.getHtml("/sic/examresult.php")
+            detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
+            parseExamResult(html)
         }
     }
 
@@ -843,7 +877,9 @@ class MainViewModel(
         if (!force && midtermResult != null) return
         launchScreenTask(MIDTERM_SCREEN, showRefreshFeedback) {
             val parsed = withContext(Dispatchers.IO) {
-                parseMidtermResult(client.getHtml("/sic/ExamResultMid.php"))
+                val html = client.getHtml("/sic/ExamResultMid.php")
+                detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
+                parseMidtermResult(html)
             }
             midtermResult = when (parsed) {
                 is MidtermParseOutcome.Recognized -> parsed.result
@@ -877,7 +913,7 @@ class MainViewModel(
                         examFailure = e
                     }
                 }
-                portal.weeklyScheduleUpdates(loggedInUser).collect { update ->
+                weeklyRepo.weeklyScheduleUpdates(loggedInUser).collect { update ->
                     // The saved copy only fills an empty screen; it never replaces
                     // data already on it.
                     if (update.fromCache && weeklySchedule != null) return@collect
@@ -913,13 +949,17 @@ class MainViewModel(
 
     fun loadAttendance(showRefreshFeedback: Boolean = false) = launchScreenTask(1, showRefreshFeedback) {
         attendance = withContext(Dispatchers.IO) {
-            parseAttendance(client.getHtml("/sic/StudentAttendance.php"))
+            val html = client.getHtml("/sic/StudentAttendance.php")
+            detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
+            parseAttendance(html)
         }
     }
 
     fun loadVouchers(showRefreshFeedback: Boolean = false) = launchScreenTask(4, showRefreshFeedback) {
         vouchers = withContext(Dispatchers.IO) {
-            parseVouchers(client.getHtml("/sic/Vouchers.php"))
+            val html = client.getHtml("/sic/Vouchers.php")
+            detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
+            parseVouchers(html)
         }
     }
 
@@ -958,6 +998,7 @@ class MainViewModel(
                     }
                 } else {
                     val html = document.asHtml()
+                    detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
                     if (!html.contains("<html", ignoreCase = true) &&
                         !html.contains("<!doctype", ignoreCase = true)
                     ) {
@@ -983,6 +1024,12 @@ class MainViewModel(
                 evaluationRequired = true
                 updateScreenState(4) { screenStateGate() }
                 voucherActionError = null
+            } catch (e: PortalNoticeException) {
+                // Print endpoint returned a notice page instead of the voucher.
+                // Show the portal's own message; keep the vouchers list usable.
+                portalNotice = e.notice
+                updateScreenState(4) { screenStateNotice(e.notice) }
+                voucherActionError = null
             } catch (e: NotLoggedInException) {
                 voucherActionError = "Session expired. Please sign in again."
                 errorMsg = "Session expired. Please sign in again."
@@ -1002,6 +1049,7 @@ class MainViewModel(
     fun loadTranscript(showRefreshFeedback: Boolean = false) = launchScreenTask(3, showRefreshFeedback) {
         transcript = withContext(Dispatchers.IO) {
             val page = client.getHtml("/sic/Transcript.php")
+            detectPortalNotice(page)?.let { throw PortalNoticeException(it) }
             val degree = parseDegreeId(page)
                 ?: throw IllegalStateException("Degree ID was not found")
             parseTranscript(client.getTranscriptJson(degree))
@@ -1051,6 +1099,7 @@ class MainViewModel(
     fun onEvaluationReturned(activeTab: Int) {
         evaluationRequired = false
         errorMsg = null
+        portalNotice = null
         examResult = null
         midtermResult = null
         clearExamSchedule()
@@ -1252,7 +1301,11 @@ data class ScreenLoadState(
     val error: String? = null,
     // "Faculty evaluations required" — loading/error se mutually exclusive.
     // Gate ke waqt error NULL rehta hai, taake UI Connection problem na dikhaye.
-    val portalActionRequired: Boolean = false
+    val portalActionRequired: Boolean = false,
+    // The portal answered this screen with a block/hold/notice page instead of
+    // the expected table. Mutually exclusive with loading/error/gate, and kept
+    // in memory only (never cached or logged).
+    val portalNotice: PortalNotice? = null
 )
 
 /**
@@ -1264,8 +1317,12 @@ fun MainViewModel.screenStateFor(tab: Int): ScreenLoadState {
     val state = screenLoadStates[tab] ?: ScreenLoadState()
     return when {
         loggedIn -> state
-        signingInFromCache -> state.copy(loading = true, error = null)
-        offlineSession -> state.copy(loading = false, error = state.error ?: OFFLINE_MESSAGE)
+        signingInFromCache -> state.copy(loading = true, error = null, portalNotice = null)
+        offlineSession -> state.copy(
+            loading = false,
+            error = state.error ?: OFFLINE_MESSAGE,
+            portalNotice = null
+        )
         else -> state
     }
 }
@@ -1293,16 +1350,44 @@ internal fun sessionRecoveredElsewhere(observedEpoch: Int, currentEpoch: Int): B
 // waqt par in teeno mein se exactly ek hota hai.
 
 internal fun screenStateLoading(previous: ScreenLoadState): ScreenLoadState =
-    previous.copy(loading = true, error = null, portalActionRequired = false)
+    previous.copy(
+        loading = true,
+        error = null,
+        portalActionRequired = false,
+        portalNotice = null
+    )
 
 internal fun screenStateSuccess(): ScreenLoadState =
-    ScreenLoadState(loading = false, error = null, portalActionRequired = false)
+    ScreenLoadState(
+        loading = false,
+        error = null,
+        portalActionRequired = false,
+        portalNotice = null
+    )
 
 internal fun screenStateError(message: String): ScreenLoadState =
-    ScreenLoadState(loading = false, error = message, portalActionRequired = false)
+    ScreenLoadState(
+        loading = false,
+        error = message,
+        portalActionRequired = false,
+        portalNotice = null
+    )
 
 internal fun screenStateGate(): ScreenLoadState =
-    ScreenLoadState(loading = false, error = null, portalActionRequired = true)
+    ScreenLoadState(
+        loading = false,
+        error = null,
+        portalActionRequired = true,
+        portalNotice = null
+    )
+
+internal fun screenStateNotice(notice: PortalNotice): ScreenLoadState =
+    ScreenLoadState(
+        loading = false,
+        error = null,
+        portalActionRequired = false,
+        portalNotice = notice
+    )
 
 // ---------------- Profile-photo tap outcome (pure, unit-tested) ----------------
 
