@@ -45,16 +45,10 @@ Other capabilities include remembered credentials (opt-in), password-manager aut
 ## Architecture
 
 <p align="center">
-  <img src="docs/images/myiulms-architecture.svg" alt="Architecture diagram with distinct Compose UI, authenticated IULMS, and public academic-calendar lanes" width="1000">
+  <img src="docs/images/myiulms-architecture-poster.png" alt="MyIULMS architecture poster showing Compose screens, the view model, portal client, and university portal" width="760">
 </p>
 
-The diagram is organized as three intentional lanes:
-
-- **Compose UI** — `MainActivity` hosts the five tabs, the `⋮` overflow entry, and one `AcademicCalendarSheet`. The Schedule tab stays focused on its Weekly Classes / Exam Schedule control.
-- **Authenticated IULMS** — `MainViewModel` coordinates signed-in screen state through `IulmsClient`; portal notices and midterm data remain memory-only. Private account data uses protected, owner-scoped storage.
-- **Public Academic Calendar** — its state and repository are isolated from the signed-in session. The no-cookie client reads the public page, parses it with Jsoup, and keeps only public calendar data in its own cache.
-
-This separation is a privacy boundary, not just a UI distinction: the academic calendar never receives portal cookies, credentials, portal interceptors, or the encrypted private caches.
+The poster is a simplified view of the authenticated portal path. `MainViewModel` coordinates signed-in data through `IulmsClient`; notices and midterm data remain memory-only. The public calendar follows a separate path, described below.
 
 ## Public academic calendar
 
@@ -62,22 +56,7 @@ Open **Academic calendar** from the top-bar `⋮` menu on any tab. The modal she
 
 The source is the public [Iqra University academic calendar](https://iqra.edu.pk/academic-calendar/). Its dates are shown as tentative because the page is not a versioned API.
 
-```mermaid
-flowchart LR
-    A[Open from top-bar ⋮] --> B[AcademicCalendarState]
-    B --> C{Fresh saved copy?}
-    C -- Yes --> D[Show cached public calendar]
-    C -- No or expired --> E[Anonymous fetch]
-    D --> F{Manual refresh?}
-    F -- Yes --> E
-    F -- No --> G[Calendar sheet]
-    E --> H{Usable parsed calendar?}
-    H -- Yes --> I[Atomic write academic_calendar.json]
-    I --> G
-    H -- No / network error --> J[Keep stale copy when present\nor show retry/browser fallback]
-```
-
-Parsed public calendar data is stored as plain JSON in `filesDir/academic_calendar.json` through `AtomicFile`. A saved copy is considered fresh for 24 hours. Expired data can remain visible if a refresh fails; an empty or unrecognised page never overwrites a good cache. This cache is separate from sign-in, sign-out, account switching, and the encrypted portal caches.
+The calendar uses its own anonymous client with `CookieJar.NO_COOKIES`, separate from the portal session and its private caches. Parsed public data is stored as plain JSON in `filesDir/academic_calendar.json` through `AtomicFile` and stays fresh for 24 hours. A missing or expired copy triggers a fetch; manual refresh always retries. If a request fails or the page is unrecognised, an existing stale copy remains available.
 
 ## Privacy and storage
 
