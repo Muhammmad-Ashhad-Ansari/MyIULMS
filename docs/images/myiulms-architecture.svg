@@ -1,130 +1,109 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1160" viewBox="0 0 1600 1160" role="img" aria-labelledby="diagram-title diagram-description">
-  <title id="diagram-title">MyIULMS architecture: isolated portal and public-calendar data paths</title>
-  <desc id="diagram-description">A three-lane architecture diagram. The Compose UI lane includes the top-bar overflow menu, a clean Schedule tab and the Academic Calendar sheet. The authenticated IULMS lane shows MainViewModel, IulmsClient, portal notices and midterms held in memory, plus protected private storage. The independent public calendar lane shows a no-cookie HTTP client, Jsoup parsing, AtomicFile cache, and system calendar and browser intents.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920" role="img" aria-labelledby="title desc">
+  <title id="title">MyIULMS overall architecture</title>
+  <desc id="desc">A unified dark navy architecture graphic. The Compose app surface flows into shared application coordination and then one data-boundary layer containing private authenticated IULMS data and an independent public academic calendar.</desc>
   <defs>
-    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071827"/><stop offset="1" stop-color="#102d49"/></linearGradient>
-    <linearGradient id="ui-card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1f4e83"/><stop offset="1" stop-color="#153558"/></linearGradient>
-    <linearGradient id="auth-card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3f347b"/><stop offset="1" stop-color="#262351"/></linearGradient>
-    <linearGradient id="public-card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0d6b67"/><stop offset="1" stop-color="#0d494c"/></linearGradient>
-    <filter id="lift" x="-15%" y="-20%" width="130%" height="145%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#020a13" flood-opacity=".42"/></filter>
-    <marker id="arrow-ui" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0L12 6L0 12z" fill="#80bbff"/></marker>
-    <marker id="arrow-auth" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0L12 6L0 12z" fill="#b6a0ff"/></marker>
-    <marker id="arrow-public" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0L12 6L0 12z" fill="#4de1cf"/></marker>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071827"/><stop offset="1" stop-color="#102d49"/></linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1e5389"/><stop offset="1" stop-color="#123354"/></linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#483990"/><stop offset="1" stop-color="#282354"/></linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0e716a"/><stop offset="1" stop-color="#0b454c"/></linearGradient>
+    <filter id="shadow" x="-12%" y="-18%" width="124%" height="140%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#010814" flood-opacity=".42"/></filter>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0L12 6L0 12z" fill="#8cc3ff"/></marker>
     <style>
-      .h1 { font: 700 48px Arial, Helvetica, sans-serif; fill: #f7faff; letter-spacing: -.8px; }
-      .deck { font: 400 22px Arial, Helvetica, sans-serif; fill: #b8cce4; }
-      .lane { font: 700 18px Arial, Helvetica, sans-serif; letter-spacing: 2px; }
-      .kicker { font: 700 14px Arial, Helvetica, sans-serif; letter-spacing: 1.5px; fill: #d6e6f8; }
-      .node { font: 700 23px Arial, Helvetica, sans-serif; fill: #f8fbff; }
-      .body { font: 400 17px Arial, Helvetica, sans-serif; fill: #d4e0ef; }
-      .small { font: 400 15px Arial, Helvetica, sans-serif; fill: #c6d6e8; }
-      .arrowlabel { font: 600 15px Arial, Helvetica, sans-serif; fill: #c4d7ea; }
-      .pill { font: 700 14px Arial, Helvetica, sans-serif; fill: #e9f7ff; }
+      .title { font: 700 48px Arial, Helvetica, sans-serif; fill: #f6faff; letter-spacing: -.7px; }
+      .subtitle { font: 400 21px Arial, Helvetica, sans-serif; fill: #b8cce4; }
+      .eyebrow { font: 700 15px Arial, Helvetica, sans-serif; fill: #dbeafa; letter-spacing: 1.6px; }
+      .heading { font: 700 29px Arial, Helvetica, sans-serif; fill: #f8fbff; }
+      .body { font: 400 18px Arial, Helvetica, sans-serif; fill: #cfdfef; }
+      .small { font: 400 15px Arial, Helvetica, sans-serif; fill: #bcd0e5; }
+      .badge { font: 700 14px Arial, Helvetica, sans-serif; fill: #e9f6ff; letter-spacing: .35px; }
+      .note { font: 600 15px Arial, Helvetica, sans-serif; fill: #c9dceb; }
     </style>
   </defs>
 
-  <rect width="1600" height="1160" fill="url(#page)"/>
-  <rect x="62" y="48" width="8" height="80" rx="4" fill="#4de1cf"/>
-  <text x="98" y="82" class="h1">MyIULMS architecture</text>
-  <text x="98" y="116" class="deck">Two trust boundaries: authenticated IULMS data stays private; the public academic calendar never joins that session.</text>
+  <rect width="1600" height="920" fill="url(#bg)"/>
+  <rect x="78" y="52" width="9" height="74" rx="4.5" fill="#53ddcb"/>
+  <text x="120" y="88" class="title">MyIULMS architecture</text>
+  <text x="120" y="120" class="subtitle">One app surface, shared coordination, and clear private/public data boundaries.</text>
 
-  <!-- UI lane -->
-  <rect x="60" y="164" width="1480" height="242" rx="28" fill="#0c2843" stroke="#3679ba" stroke-width="2"/>
-  <text x="94" y="204" class="lane" fill="#80bbff">01 · COMPOSE UI</text>
-  <rect x="94" y="228" width="300" height="140" rx="18" fill="url(#ui-card)" filter="url(#lift)"/>
-  <text x="120" y="264" class="kicker">MAINACTIVITY</text>
-  <text x="120" y="299" class="node">Five-tab home</text>
-  <text x="120" y="327" class="body">Schedule · Attendance · Result</text>
-  <text x="120" y="351" class="small">Transcript · Vouchers</text>
-  <rect x="426" y="228" width="306" height="140" rx="18" fill="#153d66" stroke="#4d91d4" stroke-width="1.5"/>
-  <text x="452" y="264" class="kicker">SCHEDULE TAB</text>
-  <text x="452" y="299" class="node">Weekly / Exam control</text>
-  <text x="452" y="327" class="body">Clean primary surface</text>
-  <text x="452" y="351" class="small">No calendar pill, strip, or card</text>
-  <rect x="764" y="228" width="306" height="140" rx="18" fill="#173f69" stroke="#4d91d4" stroke-width="1.5"/>
-  <text x="790" y="264" class="kicker">TOP BAR · ⋮</text>
-  <text x="790" y="299" class="node">Academic calendar</text>
-  <text x="790" y="327" class="body">Overflow menu entry</text>
-  <text x="790" y="351" class="small">Available from every tab</text>
-  <rect x="1102" y="228" width="402" height="140" rx="18" fill="#16415e" stroke="#4de1cf" stroke-width="1.5"/>
-  <text x="1128" y="264" class="kicker">ACADEMICCALENDARSHEET</text>
-  <text x="1128" y="299" class="node">Modal timeline</text>
-  <text x="1128" y="327" class="body">Term chips · progress · events</text>
-  <text x="1128" y="351" class="small">Refresh, system-calendar and browser actions</text>
-  <line x1="1070" y1="298" x2="1090" y2="298" stroke="#80bbff" stroke-width="3" marker-end="url(#arrow-ui)"/>
-  <text x="970" y="218" class="arrowlabel">open</text>
+  <!-- 1. App surface -->
+  <rect x="78" y="174" width="1444" height="184" rx="26" fill="#102d4a" stroke="#3d7fbe" stroke-width="2"/>
+  <rect x="108" y="204" width="98" height="98" rx="22" fill="url(#blue)" filter="url(#shadow)"/>
+  <!-- app icon -->
+  <rect x="133" y="228" width="48" height="45" rx="6" fill="none" stroke="#b9dcff" stroke-width="4"/>
+  <path d="M133 242H181M145 254H170M145 263H163" fill="none" stroke="#b9dcff" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="141" cy="236" r="2.7" fill="#b9dcff"/><circle cx="150" cy="236" r="2.7" fill="#b9dcff"/>
+  <text x="236" y="216" class="eyebrow">01  COMPOSE APP SURFACE</text>
+  <text x="236" y="252" class="heading">A focused academic companion</text>
+  <text x="236" y="282" class="body">One Material 3 interface for everyday student tasks.</text>
+  <!-- destination badges -->
+  <rect x="236" y="306" width="122" height="30" rx="15" fill="#1d4f80"/><text x="260" y="327" class="badge">Schedule</text>
+  <rect x="370" y="306" width="132" height="30" rx="15" fill="#1d4f80"/><text x="394" y="327" class="badge">Attendance</text>
+  <rect x="514" y="306" width="150" height="30" rx="15" fill="#1d4f80"/><text x="539" y="327" class="badge">Results + Midterm</text>
+  <rect x="676" y="306" width="112" height="30" rx="15" fill="#1d4f80"/><text x="700" y="327" class="badge">Transcript</text>
+  <rect x="800" y="306" width="101" height="30" rx="15" fill="#1d4f80"/><text x="824" y="327" class="badge">Vouchers</text>
+  <line x1="964" y1="206" x2="964" y2="326" stroke="#356a9b" stroke-width="2"/>
+  <!-- schedule mini card -->
+  <rect x="1000" y="220" width="220" height="96" rx="16" fill="#133a60" stroke="#4c91d0" stroke-width="1.5"/>
+  <text x="1024" y="249" class="eyebrow">CLEAN SCHEDULE</text>
+  <text x="1024" y="277" class="small">Weekly / Exam control</text>
+  <text x="1024" y="299" class="small">No calendar strip or pill</text>
+  <!-- overflow mini card -->
+  <rect x="1248" y="220" width="238" height="96" rx="16" fill="#104957" stroke="#53ddcb" stroke-width="1.5"/>
+  <circle cx="1280" cy="250" r="4" fill="#53ddcb"/><circle cx="1280" cy="264" r="4" fill="#53ddcb"/><circle cx="1280" cy="278" r="4" fill="#53ddcb"/>
+  <text x="1304" y="249" class="eyebrow">TOP-BAR OVERFLOW</text>
+  <text x="1304" y="277" class="small">Academic Calendar sheet</text>
+  <text x="1304" y="299" class="small">Timeline, refresh and actions</text>
 
-  <!-- Authenticated lane -->
-  <rect x="60" y="442" width="1480" height="326" rx="28" fill="#211e47" stroke="#7465c6" stroke-width="2"/>
-  <text x="94" y="482" class="lane" fill="#b6a0ff">02 · AUTHENTICATED PORTAL PATH</text>
-  <rect x="94" y="512" width="282" height="184" rx="18" fill="url(#auth-card)" filter="url(#lift)"/>
-  <text x="120" y="548" class="kicker">MAINVIEWMODEL</text>
-  <text x="120" y="583" class="node">Screen &amp; session state</text>
-  <text x="120" y="612" class="body">Sign-in, loading and errors</text>
-  <text x="120" y="638" class="small">Portal notices + midterms</text>
-  <text x="120" y="661" class="small">memory only · never cached</text>
-  <line x1="376" y1="604" x2="446" y2="604" stroke="#b6a0ff" stroke-width="4" marker-end="url(#arrow-auth)"/>
-  <text x="383" y="584" class="arrowlabel">authenticated calls</text>
-  <rect x="468" y="512" width="286" height="184" rx="18" fill="url(#auth-card)" filter="url(#lift)"/>
-  <text x="494" y="548" class="kicker">IULMSCLIENT</text>
-  <text x="494" y="583" class="node">Portal client</text>
-  <text x="494" y="612" class="body">In-memory authenticated session</text>
-  <text x="494" y="638" class="small">Parsers · session recovery</text>
-  <text x="494" y="661" class="small">Challenge solver when required</text>
-  <line x1="754" y1="604" x2="824" y2="604" stroke="#b6a0ff" stroke-width="4" marker-end="url(#arrow-auth)"/>
-  <rect x="846" y="512" width="288" height="184" rx="18" fill="#42358a" filter="url(#lift)"/>
-  <text x="872" y="548" class="kicker">IULMS.EDU.PK</text>
-  <text x="872" y="583" class="node">University portal</text>
-  <text x="872" y="612" class="body">Authenticated HTML / JSON</text>
-  <text x="872" y="638" class="small">Notices stop empty-data parsing</text>
-  <text x="872" y="661" class="small">Evaluation gate is explicit state</text>
-  <path d="M235 696V724H1240V646" fill="none" stroke="#9b8aee" stroke-width="3" stroke-dasharray="8 7" marker-end="url(#arrow-auth)"/>
-  <rect x="1170" y="512" width="334" height="184" rx="18" fill="#302b61" stroke="#7465c6" stroke-width="1.5"/>
-  <text x="1196" y="548" class="kicker">PRIVATE LOCAL STORAGE</text>
-  <text x="1196" y="583" class="node">Protected, owner-scoped</text>
-  <text x="1196" y="612" class="body">SecureStore · encrypted caches</text>
-  <text x="1196" y="638" class="small">Weekly + exam schedules · photo</text>
-  <text x="1196" y="661" class="small">Widget and reminder chain read schedules</text>
-  <text x="318" y="748" class="arrowlabel">private caches are separate from the public calendar cache</text>
+  <path d="M800 358V403" fill="none" stroke="#8cc3ff" stroke-width="4" marker-end="url(#arrow)"/>
+  <text x="825" y="388" class="note">actions and state</text>
 
-  <!-- Public calendar lane -->
-  <rect x="60" y="804" width="1480" height="294" rx="28" fill="#092f38" stroke="#2db7a9" stroke-width="2"/>
-  <text x="94" y="844" class="lane" fill="#4de1cf">03 · PUBLIC ACADEMIC-CALENDAR PATH</text>
-  <rect x="94" y="872" width="248" height="176" rx="18" fill="url(#public-card)" filter="url(#lift)"/>
-  <text x="120" y="908" class="kicker">ACADEMICCALENDARSTATE</text>
-  <text x="120" y="943" class="node">Cache-first sheet state</text>
-  <text x="120" y="972" class="body">Fresh cache: show immediately</text>
-  <text x="120" y="997" class="small">Manual refresh: force network</text>
-  <text x="120" y="1021" class="small">Failure keeps stale calendar</text>
-  <line x1="342" y1="960" x2="402" y2="960" stroke="#4de1cf" stroke-width="4" marker-end="url(#arrow-public)"/>
-  <rect x="424" y="872" width="270" height="176" rx="18" fill="url(#public-card)" filter="url(#lift)"/>
-  <text x="450" y="908" class="kicker">REPOSITORY</text>
-  <text x="450" y="943" class="node">Anonymous HTTP</text>
-  <text x="450" y="972" class="body">CookieJar.NO_COOKIES</text>
-  <text x="450" y="997" class="small">No portal session / credentials</text>
-  <text x="450" y="1021" class="small">No portal interceptors</text>
-  <line x1="694" y1="960" x2="754" y2="960" stroke="#4de1cf" stroke-width="4" marker-end="url(#arrow-public)"/>
-  <rect x="776" y="872" width="264" height="176" rx="18" fill="#14615e" filter="url(#lift)"/>
-  <text x="802" y="908" class="kicker">IQRA.EDU.PK</text>
-  <text x="802" y="943" class="node">Public calendar page</text>
-  <text x="802" y="972" class="body">Jsoup term + date parser</text>
-  <text x="802" y="997" class="small">Unrecognised HTML is failure</text>
-  <text x="802" y="1021" class="small">Never replaces good saved data</text>
-  <path d="M908 1048V1064H1170V1018" fill="none" stroke="#4de1cf" stroke-width="4" marker-end="url(#arrow-public)"/>
-  <rect x="1062" y="872" width="240" height="176" rx="18" fill="#115253" stroke="#4de1cf" stroke-width="1.5"/>
-  <text x="1088" y="908" class="kicker">PUBLIC CACHE</text>
-  <text x="1088" y="943" class="node">AtomicFile JSON</text>
-  <text x="1088" y="972" class="body">academic_calendar.json</text>
-  <text x="1088" y="997" class="small">filesDir · 24-hour TTL</text>
-  <text x="1088" y="1021" class="small">Independent of sign-in</text>
-  <rect x="1324" y="872" width="180" height="176" rx="18" fill="#0d4348" stroke="#2db7a9" stroke-width="1.5"/>
-  <text x="1350" y="908" class="kicker">HANDOFFS</text>
-  <text x="1350" y="943" class="node">System intents</text>
-  <text x="1350" y="972" class="small">ACTION_INSERT</text>
-  <text x="1350" y="995" class="small">Device calendar</text>
-  <text x="1350" y="1021" class="small">ACTION_VIEW browser</text>
-  <line x1="1302" y1="960" x2="1314" y2="960" stroke="#4de1cf" stroke-width="3" marker-end="url(#arrow-public)"/>
+  <!-- 2. Coordination -->
+  <rect x="78" y="426" width="1444" height="160" rx="26" fill="#1b193c" stroke="#7463c1" stroke-width="2"/>
+  <rect x="108" y="457" width="98" height="98" rx="22" fill="url(#violet)" filter="url(#shadow)"/>
+  <!-- state icon -->
+  <path d="M157 481L181 495L157 509L133 495Z" fill="none" stroke="#d4c6ff" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M133 510L157 524L181 510M133 524L157 538L181 524" fill="none" stroke="#d4c6ff" stroke-width="4" stroke-linejoin="round"/>
+  <text x="236" y="465" class="eyebrow">02  APPLICATION COORDINATION</text>
+  <text x="236" y="502" class="heading">MainViewModel</text>
+  <text x="236" y="532" class="body">Signed-in screen state, loading, refresh and portal notices.</text>
+  <rect x="236" y="548" width="202" height="27" rx="13.5" fill="#3d317b"/><text x="255" y="567" class="badge">Notices: memory only</text>
+  <rect x="450" y="548" width="212" height="27" rx="13.5" fill="#3d317b"/><text x="469" y="567" class="badge">Midterms: memory only</text>
+  <line x1="914" y1="456" x2="914" y2="555" stroke="#5f53a6" stroke-width="2"/>
+  <!-- calendar icon -->
+  <rect x="950" y="480" width="44" height="42" rx="6" fill="none" stroke="#91ece1" stroke-width="4"/>
+  <path d="M950 494H994M963 472V486M982 472V486M962 506H970M978 506H986M962 515H970" fill="none" stroke="#91ece1" stroke-width="3" stroke-linecap="round"/>
+  <text x="1020" y="501" class="heading">AcademicCalendarState</text>
+  <text x="1020" y="529" class="small">One hosted, cache-first sheet independent of the signed-in session.</text>
+  <rect x="1020" y="545" width="178" height="27" rx="13.5" fill="#0d5b60"/><text x="1039" y="564" class="badge">Public-data state</text>
 
-  <rect x="60" y="1120" width="1480" height="1" fill="#31516d"/>
-  <text x="94" y="1148" class="small">The public calendar is deliberately isolated from authenticated IULMS traffic and private, encrypted account caches.</text>
+  <path d="M800 586V632" fill="none" stroke="#bfabff" stroke-width="4" marker-end="url(#arrow)"/>
+  <text x="825" y="616" class="note">data requests and saved snapshots</text>
+
+  <!-- 3. Unified data boundary -->
+  <rect x="78" y="654" width="1444" height="190" rx="26" fill="#0d293e" stroke="#2c8199" stroke-width="2"/>
+  <text x="108" y="686" class="eyebrow">03  DATA BOUNDARIES</text>
+
+  <!-- private data sub-card -->
+  <rect x="108" y="710" width="628" height="104" rx="18" fill="#231f4c" stroke="#7160bb" stroke-width="1.5"/>
+  <!-- portal icon -->
+  <path d="M140 756L166 742L192 756L166 770Z" fill="none" stroke="#d4c6ff" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M146 777V794M158 770V794M174 770V794M186 777V794M140 796H192" fill="none" stroke="#d4c6ff" stroke-width="3.5" stroke-linecap="round"/>
+  <text x="220" y="751" class="heading">Private IULMS portal data</text>
+  <text x="220" y="780" class="small">IulmsClient reads authenticated portal data.</text>
+  <rect x="522" y="789" width="184" height="24" rx="12" fill="#3e327c"/><text x="540" y="806" class="badge">Protected local cache</text>
+
+  <!-- public data sub-card -->
+  <rect x="764" y="710" width="728" height="104" rx="18" fill="#0b454e" stroke="#2eb2a5" stroke-width="1.5"/>
+  <!-- globe icon -->
+  <circle cx="808" cy="768" r="26" fill="none" stroke="#9cf1e6" stroke-width="3.5"/>
+  <path d="M782 768H834M808 742C820 756 820 780 808 794M808 742C796 756 796 780 808 794" fill="none" stroke="#9cf1e6" stroke-width="3" stroke-linecap="round"/>
+  <text x="850" y="751" class="heading">Independent public academic calendar</text>
+  <text x="850" y="780" class="small">iqra.edu.pk via CookieJar.NO_COOKIES; parsed and stored separately.</text>
+  <rect x="850" y="789" width="252" height="24" rx="12" fill="#0d605e"/><text x="868" y="806" class="badge">AtomicFile cache · 24 h TTL</text>
+  <rect x="1114" y="789" width="194" height="24" rx="12" fill="#0d605e"/><text x="1132" y="806" class="badge">Stale fallback kept</text>
+  <rect x="1320" y="789" width="144" height="24" rx="12" fill="#0d605e"/><text x="1338" y="806" class="badge">System intents</text>
+
+  <rect x="78" y="872" width="1444" height="1" fill="#31546e"/>
+  <circle cx="96" cy="898" r="6" fill="#53ddcb"/>
+  <text x="116" y="904" class="small">Privacy boundary: public calendar traffic and its cache never share private portal credentials, interceptors or encrypted account data.</text>
 </svg>

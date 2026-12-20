@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +15,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +26,9 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,9 +40,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.myiulms.ui.theme.AppRadius
 import com.example.myiulms.ui.theme.AppSpacing
 import com.example.myiulms.ui.theme.GradeAverageDark
@@ -74,20 +77,16 @@ import com.example.myiulms.ui.theme.WarningForegroundLight
 /**
  * Index, in the sheet's LazyColumn, of the section the sheet opens on.
  *
- * Item 0 is the new grading scheme, item 1 the previous (old) one — B+ = 3.5,
- * the scheme this cohort's transcript is graded under. The order of the items
- * below must stay in step with this constant.
+ * Item 0 is the reference notice, followed by the four navigable sections.
  */
-private const val OPEN_ON_ITEM_INDEX = 1
+private const val OPEN_ON_ITEM_INDEX = 0
 
 /**
  * Academic policy reference for [AcademicPolicy.CAMPUS].
  *
  * Section order is intentional and should be preserved:
  * new scheme, previous scheme, scholarship requirements, official sources.
- * The list *opens* on the previous scheme ([OPEN_ON_ITEM_INDEX]), which is the
- * one this cohort's transcript is graded under; the new scheme stays directly
- * above it, one flick away.
+ * The list opens at the beginning; the section shortcuts navigate to each item.
  *
  * The sheet caps at 92% of screen height and scrolls internally so content is
  * never clipped at large font scales. Meaning is never carried by colour alone;
@@ -106,20 +105,14 @@ fun AcademicPolicySheet(onDismissRequest: () -> Unit) {
     // value derived from configuration is stable across that whole cycle.
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
 
-    // Default landing spot for the sheet. The old scheme (B+ = 3.5) is the one
-    // this batch's actual results are graded under, so it is what a student
-    // opens the sheet to verify. The scroll is requested on the first frame,
-    // while the sheet is still animating in, so it lands without a visible
-    // jump; the new scheme remains one flick above.
-    val listState = rememberLazyListState()
-    LaunchedEffect(listState) {
-        listState.scrollToItem(OPEN_ON_ITEM_INDEX)
-    }
+    // Start at the beginning so the first section is discoverable.
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = OPEN_ON_ITEM_INDEX)
+    val scope = rememberCoroutineScope()
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.background,
         shape = RoundedCornerShape(
             topStart = AppRadius.Hero,
             topEnd = AppRadius.Hero
@@ -132,6 +125,10 @@ fun AcademicPolicySheet(onDismissRequest: () -> Unit) {
                 .heightIn(max = maxSheetHeight)
         ) {
             SheetHeader(onDismissRequest = onDismissRequest)
+
+            PolicySectionNavigation { index ->
+                scope.launch { listState.animateScrollToItem(index + 1) }
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -146,10 +143,27 @@ fun AcademicPolicySheet(onDismissRequest: () -> Unit) {
                 ),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.Md)
             ) {
-                // Item 0: the new scheme. Kept first so the documented section
-                // order survives; the sheet simply scrolls past it on open.
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(AppRadius.Medium)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(AppSpacing.Md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Spacer(Modifier.width(AppSpacing.Sm))
+                            Text(
+                                text = "Unofficial reference · Confirm applicable rules with the Registrar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+                // The order must match PolicySectionNavigation, after the reference notice.
                 item { NewSchemeSection(AcademicPolicy.newScheme) }
-                // Item OPEN_ON_ITEM_INDEX: where the sheet lands.
                 item { PreviousSchemeSection(AcademicPolicy.oldScheme) }
                 item { ScholarshipSection(AcademicPolicy.scholarship) }
                 item { VerifyOfficialPoliciesCard() }
@@ -171,6 +185,29 @@ fun AcademicPolicySheet(onDismissRequest: () -> Unit) {
 }
 
 @Composable
+private fun PolicySectionNavigation(onSectionClick: (Int) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = AppSpacing.Lg, vertical = AppSpacing.Sm),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.Sm)
+    ) {
+        listOf("New grading", "Previous grading", "Scholarships", "Sources")
+            .forEachIndexed { index, title ->
+                Surface(
+                    shape = RoundedCornerShape(AppRadius.Large),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    TextButton(onClick = { onSectionClick(index) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(title, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+    }
+}
+
+@Composable
 private fun SheetHeader(onDismissRequest: () -> Unit) {
     Row(
         modifier = Modifier
@@ -178,6 +215,16 @@ private fun SheetHeader(onDismissRequest: () -> Unit) {
             .padding(horizontal = AppSpacing.Lg, vertical = AppSpacing.Md),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Surface(
+            modifier = Modifier.size(48.dp),
+            shape = RoundedCornerShape(AppRadius.Medium),
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.School, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Spacer(Modifier.width(AppSpacing.Md))
         Column(Modifier.weight(1f)) {
             Text(
                 text = "Academic Policy",
@@ -185,7 +232,7 @@ private fun SheetHeader(onDismissRequest: () -> Unit) {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = AcademicPolicy.CAMPUS_LABEL,
+                text = "${AcademicPolicy.CAMPUS_LABEL} · Reference",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -218,25 +265,24 @@ private fun SectionHeader(
     badge: String?,
     badgeTone: PolicyBadgeTone
 ) {
-    Column(modifier = Modifier.padding(bottom = AppSpacing.Md)) {
+    Column(modifier = Modifier.padding(top = AppSpacing.Sm, bottom = AppSpacing.Md)) {
+        if (badge != null) {
+            PolicyBadge(text = badge, tone = badgeTone)
+            Spacer(Modifier.height(AppSpacing.Sm))
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(Modifier.height(AppSpacing.Xs))
+        Spacer(Modifier.height(AppSpacing.Sm))
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        if (badge != null) {
-            Spacer(Modifier.height(AppSpacing.Sm))
-            PolicyBadge(text = badge, tone = badgeTone)
-        }
     }
 }
 
@@ -286,7 +332,7 @@ private fun NewSchemeSection(section: PolicySection) {
 
 @Composable
 private fun GradeTableHeader(compact: Boolean) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.Md, vertical = AppSpacing.Sm)) {
         Text(
             text = "Grade",
             modifier = Modifier.weight(if (compact) 0.28f else 0.22f),
@@ -363,12 +409,20 @@ private fun GradeBandRow(band: GradeBand, compact: Boolean) {
             }
         }
 
-        Text(
-            text = band.range,
-            modifier = Modifier.weight(if (compact) 0.72f else 0.48f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Column(modifier = Modifier.weight(if (compact) 0.72f else 0.48f)) {
+            Text(
+                text = band.range,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (compact) {
+                Text(
+                    text = "${band.points} grade points",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         if (!compact) {
             Text(
@@ -409,26 +463,31 @@ private fun GradeBandTableSection(section: PolicySection) {
                 containerColor = MaterialTheme.colorScheme.surface
             )
         ) {
-            Column(modifier = Modifier.padding(AppSpacing.Lg)) {
+            Column(modifier = Modifier.padding(AppSpacing.Md)) {
                 GradeTableHeader(compact = compact)
 
-                section.bands.forEachIndexed { index, band ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = AppSpacing.Sm),
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                        )
+                section.bands.forEach { band ->
+                    Spacer(Modifier.height(AppSpacing.Xs))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(AppRadius.Medium)
+                    ) {
+                        Box(Modifier.padding(horizontal = AppSpacing.Md, vertical = AppSpacing.Xs)) {
+                            GradeBandRow(band = band, compact = compact)
+                        }
                     }
-                    GradeBandRow(band = band, compact = compact)
                 }
 
                 section.notes.forEach { note ->
-                    Text(
-                        text = note,
-                        modifier = Modifier.padding(top = AppSpacing.Md),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Spacer(Modifier.height(AppSpacing.Md))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.Sm),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(AppSpacing.Sm))
+                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -462,6 +521,11 @@ private fun ScholarshipSection(section: PolicySection) {
                 modifier = Modifier.padding(AppSpacing.Lg),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.Md)
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(AppSpacing.Sm))
+                    Text("Tuition fee waivers", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
                 AcademicPolicy.scholarshipTiers.forEach { tier ->
                     ScholarshipTierRow(
                         tier = tier,
@@ -474,6 +538,7 @@ private fun ScholarshipSection(section: PolicySection) {
                     color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                 )
 
+                Text("Eligibility conditions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 ConditionChips()
 
                 Text(
@@ -492,30 +557,23 @@ private fun ScholarshipTierRow(
     waiverContainer: Color,
     waiverForeground: Color
 ) {
-    Row(
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
+        shape = RoundedCornerShape(AppRadius.Medium),
+        modifier = Modifier.fillMaxWidth()
+    ) { Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = AppSpacing.Md, vertical = AppSpacing.Sm)
             .semantics {
                 contentDescription = "${tier.bracket}, ${tier.waiver} tuition fee waiver, ${tier.condition}"
             },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(AppRadius.Small)
-        ) {
-            Text(
-                text = tier.bracket,
-                modifier = Modifier.padding(
-                    horizontal = AppSpacing.Md,
-                    vertical = AppSpacing.Sm
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        Column(Modifier.weight(1f)) {
+            Text("SEMESTER GPA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tier.bracket, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         }
 
         Icon(
@@ -542,52 +600,32 @@ private fun ScholarshipTierRow(
                 color = waiverForeground
             )
         }
-    }
+    } }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConditionChips() {
-    // maxItemsInEachRow pins the wrap point for the current chip set so the row
-    // height is settled rather than renegotiated on every remeasure. Chips keep a
-    // bounded max width so a long label cannot widen the row and change the
-    // measured height of the enclosing lazy item.
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.Sm),
-        maxItemsInEachRow = 2
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.Sm)) {
         AcademicPolicy.scholarshipConditionChips.forEach { chip ->
-            Surface(
-                modifier = Modifier.heightIn(min = 40.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(AppRadius.Small)
-            ) {
                 Row(
                     modifier = Modifier
-                        .widthIn(max = 280.dp)
-                        .padding(
-                            horizontal = AppSpacing.Md,
-                            vertical = AppSpacing.Sm
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .padding(vertical = AppSpacing.Xs),
+                    verticalAlignment = Alignment.Top
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.width(AppSpacing.Sm))
                     Text(
                         text = chip,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
         }
     }
 }

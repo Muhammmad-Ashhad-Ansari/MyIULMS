@@ -17,6 +17,7 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.ImageProvider
+import androidx.glance.Image
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
@@ -61,6 +62,8 @@ const val SCHEDULE_TAB = 0
 // SizeMode.Exact: one structure that reacts to the real size. Below this height
 // the widget is the hero alone; at or above it the timeline appears under it.
 private val TimelineMinHeight = 130.dp
+private val HeaderMinHeight = 180.dp
+private val TightHeight = 65.dp
 
 // The hero's accent bar matches its two text lines; a fixed height is reliable
 // in RemoteViews, where a child filling a wrap-content row is not.
@@ -110,21 +113,15 @@ class NextClassWidget : GlanceAppWidget() {
     }
 }
 
-// Wallpaper colours on Android 12+; below that the app's own palette instead of
-// Glance's purple baseline.
+// Keep the widget recognisably MyIULMS in both system light and dark modes.
 @Composable
 private fun widgetColors(): androidx.glance.color.ColorProviders =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        GlanceTheme.colors
-    } else {
-        ColorProviders(light = LightColors, dark = DarkColors)
-    }
+    ColorProviders(light = LightColors, dark = DarkColors)
 
-// Translucent wallpaper-neutral scrim (res/color*/widget_scrim.xml, ~60%), so
-// the widget blends with the wallpaper but text keeps a readable base. Below
+// Mostly opaque app-coloured scrim keeps text readable over varied wallpapers. Below
 // Android 12 cornerRadius has no effect, so a tinted drawable gives the shape.
 @SuppressLint("RestrictedApi") // Glance's only resource-backed color factory is library-restricted.
-private fun GlanceModifier.translucentSurface(): GlanceModifier {
+internal fun GlanceModifier.widgetSurface(): GlanceModifier {
     val scrim = ColorProvider(R.color.widget_scrim)
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         background(scrim).cornerRadius(android.R.dimen.system_app_widget_background_radius)
@@ -133,9 +130,9 @@ private fun GlanceModifier.translucentSurface(): GlanceModifier {
     }
 }
 
-private fun GlanceModifier.pill(color: ColorProvider): GlanceModifier =
+internal fun GlanceModifier.widgetPill(color: ColorProvider): GlanceModifier =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        background(color).cornerRadius(2.dp)
+        background(color).cornerRadius(8.dp)
     } else {
         background(ImageProvider(R.drawable.widget_badge_fallback), colorFilter = ColorFilter.tint(color))
     }
@@ -155,6 +152,8 @@ private fun NextClassContent(state: NextClassUiState) {
             )
     )
     val showTimeline = LocalSize.current.height >= TimelineMinHeight
+    val showHeader = LocalSize.current.height >= HeaderMinHeight
+    val tight = LocalSize.current.height < TightHeight
     val timeline = timelineFor(state)
     val hasTimeline = showTimeline && timeline.isNotEmpty()
 
@@ -162,13 +161,26 @@ private fun NextClassContent(state: NextClassUiState) {
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .translucentSurface()
+            .widgetSurface()
             .clickable(openSchedule)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = if (tight) 12.dp else 16.dp, vertical = if (tight) 4.dp else 14.dp),
         // A lone hero centres; with a timeline it anchors to the top.
         verticalAlignment = if (hasTimeline) Alignment.Top else Alignment.CenterVertically
     ) {
-        Hero(heroFor(state, compact = !showTimeline), titleSize = if (showTimeline) 18.sp else 16.sp)
+        if (showHeader) {
+            Text(
+                text = "MYIULMS  /  SCHEDULE",
+                style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1
+            )
+            Spacer(GlanceModifier.height(10.dp))
+        }
+        Hero(
+            heroFor(state, compact = !hasTimeline),
+            titleSize = if (tight) 14.sp else if (showTimeline) 18.sp else 16.sp,
+            tight = tight,
+            showIcon = LocalSize.current.width >= 220.dp
+        )
         if (hasTimeline) {
             Spacer(GlanceModifier.height(12.dp))
             Box(
@@ -176,6 +188,14 @@ private fun NextClassContent(state: NextClassUiState) {
                 content = {}
             )
             Spacer(GlanceModifier.height(4.dp))
+            if (showHeader) {
+                Text(
+                    text = if (state is NextClassUiState.NoClassesLeft) "UPCOMING CLASSES" else "LATER TODAY",
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.padding(start = 16.dp, top = 4.dp, bottom = 2.dp),
+                    maxLines = 1
+                )
+            }
             // Scrolls natively when the day outgrows the widget. Rows carry their
             // own click: taps inside a list never reach the parent.
             LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
@@ -223,32 +243,42 @@ private fun heroFor(state: NextClassUiState, compact: Boolean): HeroContent {
                 // The list below shows that day's classes.
                 else -> "Next: ${next.name}"
             }
-            HeroContent(title, null, null, meta, colors.outline)
+            HeroContent(title, null, null, meta, colors.primary)
         }
         is NextClassUiState.NoSchedule -> if (state.timesUnreadable) {
-            HeroContent("Class times unavailable", null, null, "Open MyIULMS to check today", colors.outline)
+            HeroContent("Class times unavailable", null, null, "Open MyIULMS to check today", colors.primary)
         } else {
-            HeroContent("No schedule yet", null, null, "Open MyIULMS to load it", colors.outline)
+            HeroContent("No schedule yet", null, null, "Open MyIULMS to load it", colors.primary)
         }
         // The tap still opens the app, which lands on the sign-in screen.
         NextClassUiState.SignedOut ->
-            HeroContent("Signed out", null, null, "Open MyIULMS to sign in", colors.outline)
+            HeroContent("Signed out", null, null, "Open MyIULMS to sign in", colors.primary)
     }
 }
 
 @Composable
-private fun Hero(content: HeroContent, titleSize: TextUnit) {
+private fun Hero(content: HeroContent, titleSize: TextUnit, tight: Boolean, showIcon: Boolean) {
     val colors = GlanceTheme.colors
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = GlanceModifier.width(4.dp).height(HeroBarHeight).pill(content.bar), content = {})
-        Spacer(GlanceModifier.width(12.dp))
+        if (showIcon) {
+            Image(
+                provider = ImageProvider(R.drawable.ic_widget_calendar),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(colors.primary),
+                modifier = GlanceModifier.width(if (tight) 20.dp else 24.dp).height(if (tight) 20.dp else 24.dp)
+            )
+            Spacer(GlanceModifier.width(12.dp))
+        } else {
+            Box(modifier = GlanceModifier.width(4.dp).height(if (tight) 28.dp else HeroBarHeight).widgetPill(content.bar), content = {})
+            Spacer(GlanceModifier.width(12.dp))
+        }
         Column(modifier = GlanceModifier.defaultWeight()) {
             Text(
                 text = content.title,
-                style = TextStyle(color = colors.onSurface, fontSize = titleSize, fontWeight = FontWeight.Medium),
+                style = TextStyle(color = colors.onSurface, fontSize = titleSize, fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
             Spacer(GlanceModifier.height(2.dp))
@@ -256,14 +286,14 @@ private fun Hero(content: HeroContent, titleSize: TextUnit) {
                 if (content.tag != null && content.tagColor != null) {
                     Text(
                         text = content.tag,
-                        style = TextStyle(color = content.tagColor, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = content.tagColor, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
                     Spacer(GlanceModifier.width(6.dp))
                 }
                 Text(
                     text = content.meta,
-                    style = TextStyle(color = colors.onSurfaceVariant, fontSize = 13.sp),
+                    style = TextStyle(color = colors.onSurfaceVariant, fontSize = if (tight) 11.sp else 13.sp),
                     maxLines = 1
                 )
             }
@@ -285,7 +315,7 @@ private fun TimelineRow(item: TimelineClass, openSchedule: Action) {
     ) {
         Text(
             text = item.start,
-            style = TextStyle(color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            style = TextStyle(color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold),
             modifier = GlanceModifier.width(66.dp),
             maxLines = 1
         )

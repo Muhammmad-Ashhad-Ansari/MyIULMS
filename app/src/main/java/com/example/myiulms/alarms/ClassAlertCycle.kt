@@ -7,6 +7,7 @@ import com.example.myiulms.appContainer
 import com.example.myiulms.ui.widget.NextClassRefresh
 import com.example.myiulms.ui.widget.NextClassWidget
 import com.example.myiulms.ui.widget.NextClassWidgetSession
+import com.example.myiulms.ui.widget.TodayClassesWidget
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +33,7 @@ object ClassAlertCycle {
             try {
                 NextClassRefresh.ticks.update { it + 1 }
                 NextClassWidget().updateAll(app)
+                TodayClassesWidget().updateAll(app)
             } catch (e: Exception) {
                 Log.w("ClassAlerts", "$source: widget refresh failed", e)
             }

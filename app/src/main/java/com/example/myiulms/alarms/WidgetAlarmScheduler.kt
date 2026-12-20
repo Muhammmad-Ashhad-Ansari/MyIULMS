@@ -9,6 +9,7 @@ import android.content.Intent
 import android.util.Log
 import com.example.myiulms.appContainer
 import com.example.myiulms.ui.widget.NextClassWidgetReceiver
+import com.example.myiulms.ui.widget.TodayClassesWidgetReceiver
 import com.example.myiulms.ui.widget.NextClassWidgetSession
 
 /**
@@ -99,10 +100,11 @@ object WidgetAlarmScheduler {
         )
     }
 
-    private fun hasWidgets(context: Context): Boolean =
-        AppWidgetManager.getInstance(context)
-            .getAppWidgetIds(ComponentName(context, NextClassWidgetReceiver::class.java))
-            .isNotEmpty()
+    private fun hasWidgets(context: Context): Boolean {
+        val manager = AppWidgetManager.getInstance(context)
+        return manager.getAppWidgetIds(ComponentName(context, NextClassWidgetReceiver::class.java)).isNotEmpty() ||
+            manager.getAppWidgetIds(ComponentName(context, TodayClassesWidgetReceiver::class.java)).isNotEmpty()
+    }
 
     private fun tickIntent(context: Context): PendingIntent =
         PendingIntent.getBroadcast(

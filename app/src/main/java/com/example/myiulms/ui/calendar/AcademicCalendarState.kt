@@ -12,6 +12,7 @@ import com.example.myiulms.appContainer
 import com.example.myiulms.data.AcademicCalendarRepository
 import com.example.myiulms.data.AcademicCalendarSnapshot
 import kotlinx.coroutines.CancellationException
+import com.example.myiulms.ui.widget.NextClassWidgetSession
 
 /**
  * Hoisted state for the single public academic calendar sheet.
@@ -22,7 +23,8 @@ import kotlinx.coroutines.CancellationException
  */
 @Stable
 class AcademicCalendarState internal constructor(
-    private val repository: AcademicCalendarRepository
+    private val repository: AcademicCalendarRepository,
+    private val onCalendarChanged: () -> Unit = {}
 ) {
     var visible by mutableStateOf(false)
         private set
@@ -76,6 +78,7 @@ class AcademicCalendarState internal constructor(
             val fresh = repository.fetchFresh()
             snapshot = fresh
             errorMessage = null
+            onCalendarChanged()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -94,7 +97,9 @@ class AcademicCalendarState internal constructor(
 fun rememberAcademicCalendarState(): AcademicCalendarState {
     val context = LocalContext.current
     val repository = remember(context) { context.appContainer.academicCalendarRepo }
-    return remember(repository) { AcademicCalendarState(repository) }
+    return remember(repository) {
+        AcademicCalendarState(repository) { NextClassWidgetSession.onCalendarChanged(context.applicationContext) }
+    }
 }
 
 val LocalAcademicCalendarState = staticCompositionLocalOf<AcademicCalendarState> {

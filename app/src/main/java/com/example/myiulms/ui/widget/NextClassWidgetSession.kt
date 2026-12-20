@@ -49,7 +49,7 @@ object NextClassWidgetSession {
         NextClassRefresh.ticks.update { it + 1 }
         // Covers widgets with no running session; ones on screen already
         // recomposed from the flow above.
-        scope.launch { runCatching { NextClassWidget().updateAll(app) } }
+        scope.launch { refreshPrivateWidgets(app) }
         // Signed out: cancels the alarm (and with it any pending reminder).
         rescheduleAlarms(app)
         // Signed in: keeps the WorkManager reminder fallback; signed out: stops it.
@@ -60,13 +60,26 @@ object NextClassWidgetSession {
     fun onDataChanged(context: Context) {
         val app = context.applicationContext
         NextClassRefresh.ticks.update { it + 1 }
-        scope.launch { runCatching { NextClassWidget().updateAll(app) } }
+        scope.launch { refreshPrivateWidgets(app) }
         rescheduleAlarms(app)
+    }
+
+    /** Public calendar data changed; refresh its widget without touching authentication. */
+    fun onCalendarChanged(context: Context) {
+        val app = context.applicationContext
+        NextClassRefresh.ticks.update { it + 1 }
+        scope.launch { runCatching { AcademicCalendarWidget().updateAll(app) } }
     }
 
     fun rescheduleAlarms(context: Context) {
         val app = context.applicationContext
         scope.launch { runCatching { WidgetAlarmScheduler.reschedule(app) } }
+    }
+
+    private suspend fun refreshPrivateWidgets(context: Context) {
+        runCatching { NextClassWidget().updateAll(context) }
+        runCatching { TodayClassesWidget().updateAll(context) }
+        runCatching { ExamCountdownWidget().updateAll(context) }
     }
 
     private fun flow(context: Context): MutableStateFlow<Boolean> =

@@ -75,6 +75,19 @@
                 android:resource="@xml/next_class_widget_info" />
         </receiver>
 
+        <receiver android:name=".ui.widget.TodayClassesWidgetReceiver" android:exported="true" android:label="@string/today_classes_widget_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget_info" />
+        </receiver>
+        <receiver android:name=".ui.widget.AcademicCalendarWidgetReceiver" android:exported="true" android:label="@string/calendar_widget_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/calendar_widget_info" />
+        </receiver>
+        <receiver android:name=".ui.widget.ExamCountdownWidgetReceiver" android:exported="true" android:label="@string/exam_widget_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/exam_widget_info" />
+        </receiver>
+
         <!-- Schedule alarm, plus the system events that clear or shift it. Not
              exported: only the alarm (our PendingIntent) and the system send these. -->
         <receiver

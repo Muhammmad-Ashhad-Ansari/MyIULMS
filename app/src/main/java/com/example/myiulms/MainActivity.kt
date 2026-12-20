@@ -192,6 +192,7 @@ import com.example.myiulms.ui.policy.LocalAcademicPolicyState
 import com.example.myiulms.ui.policy.PolicyInfoButton
 import com.example.myiulms.ui.policy.PolicyOverflowItem
 import com.example.myiulms.ui.widget.EXTRA_OPEN_TAB
+import com.example.myiulms.ui.widget.EXTRA_OPEN_EXAM_SCHEDULE
 import com.example.myiulms.ui.policy.rememberAcademicPolicyState
 import com.example.myiulms.ui.calendar.AcademicCalendarHost
 import com.example.myiulms.ui.calendar.AcademicCalendarOverflowItem
@@ -215,7 +216,7 @@ import kotlinx.coroutines.launch
  * Compared by identity, so tapping the widget twice is two requests even when
  * both ask for the same tab.
  */
-class TabRequest(val tab: Int)
+class TabRequest(val tab: Int, val openExams: Boolean = false)
 
 private const val SPLASH_EXIT_MILLIS = 300L
 private const val SPLASH_ICON_END_SCALE = 0.85f
@@ -333,8 +334,9 @@ class MainActivity : ComponentActivity() {
     private fun consumeTabRequest(intent: Intent) {
         val tab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
         if (tab !in 0 until TAB_COUNT) return
-        tabRequest = TabRequest(tab)
+        tabRequest = TabRequest(tab, intent.getBooleanExtra(EXTRA_OPEN_EXAM_SCHEDULE, false))
         intent.removeExtra(EXTRA_OPEN_TAB)
+        intent.removeExtra(EXTRA_OPEN_EXAM_SCHEDULE)
     }
 }
 
@@ -422,6 +424,7 @@ private fun HomeScreen(
     // Hoisted so the top bar, refresh routing, error banner and lazy loader all
     // target whichever Result sub-tab is visible (Semester = index 2, Midterm = 5).
     var resultSubTab by rememberSaveable { mutableIntStateOf(RESULT_SUB_SEMESTER) }
+    var scheduleSubTab by rememberSaveable { mutableIntStateOf(0) }
     val midtermActive = settledPage == RESULTS_PAGE && resultSubTab == RESULT_SUB_MIDTERM
     val activeRefreshIndex = if (midtermActive) MIDTERM_SCREEN else settledPage
     val screenState = vm.screenStateFor(activeRefreshIndex)
@@ -557,6 +560,7 @@ private fun HomeScreen(
     // and refresh all follow from this one scroll.
     LaunchedEffect(tabRequest) {
         val request = tabRequest ?: return@LaunchedEffect
+        if (request.openExams) scheduleSubTab = 1
         pagerState.scrollToPage(request.tab)
         onTabRequestHandled()
     }
@@ -799,7 +803,9 @@ private fun HomeScreen(
                                     manualPull = manualPulls[page],
                                     snackbarHostState = snackbarHostState,
                                     studentName = vm.studentName,
-                                    rememberMe = vm.rememberMe
+                                    rememberMe = vm.rememberMe,
+                                    selectedSubTabOverride = scheduleSubTab,
+                                    onSelectSubTab = { scheduleSubTab = it }
                                 )
                                 1 -> AttendanceScreen(
                                     vm.attendance,
@@ -2626,9 +2632,12 @@ private fun SchedulesScreen(
     modifier: Modifier = Modifier,
     // True for the predictive-back mirror behind the pager: content only, no
     // second set of side effects (see ScheduleTips.interactive).
-    preview: Boolean = false
+    preview: Boolean = false,
+    selectedSubTabOverride: Int? = null,
+    onSelectSubTab: (Int) -> Unit = {}
 ) {
-    var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var localSubTab by rememberSaveable { mutableIntStateOf(0) }
+    val selectedSubTab = selectedSubTabOverride ?: localSubTab
     val subTabStateHolder = rememberSaveableStateHolder()
 
     Column(modifier = modifier) {
@@ -2639,14 +2648,14 @@ private fun SchedulesScreen(
         ) {
             SegmentedButton(
                 selected = selectedSubTab == 0,
-                onClick = { selectedSubTab = 0 },
+                onClick = { localSubTab = 0; onSelectSubTab(0) },
                 shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
             ) {
                 Text("Weekly Classes")
             }
             SegmentedButton(
                 selected = selectedSubTab == 1,
-                onClick = { selectedSubTab = 1 },
+                onClick = { localSubTab = 1; onSelectSubTab(1) },
                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
             ) {
                 Text("Exam Schedule")

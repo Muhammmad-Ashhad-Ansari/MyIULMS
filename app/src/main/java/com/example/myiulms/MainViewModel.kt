@@ -906,6 +906,7 @@ class MainViewModel(
                             examSchedule = update.value
                             examScheduleUpdatedAt = update.fetchedAt
                             examScheduleFromCache = update.fromCache
+                            if (!update.fromCache) NextClassWidgetSession.onDataChanged(getApplication())
                         }
                     } catch (e: CancellationException) {
                         throw e
