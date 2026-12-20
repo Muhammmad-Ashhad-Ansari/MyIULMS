@@ -97,7 +97,7 @@ class PortalFormatTest {
         assertEquals(ExamPhase.Passed, examPhase(entry, LocalDate.of(2026, 11, 23)))
         assertEquals(ExamPhase.Upcoming, examPhase(entry, LocalDate.of(2026, 11, 16)))
         // An unusable date is never hidden behind a "Passed" label.
-        assertEquals(ExamPhase.Upcoming, examPhase(examEntry("TBA", "TBA", "X"), examDay))
+        assertEquals(ExamPhase.Unavailable, examPhase(examEntry("TBA", "TBA", "X"), examDay))
     }
 
     @Test

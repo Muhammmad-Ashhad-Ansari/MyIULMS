@@ -1,6 +1,8 @@
 package com.example.myiulms.ui.widget
 
 import com.example.myiulms.ExamScheduleEntry
+import com.example.myiulms.ExamScheduleSnapshot
+import com.example.myiulms.ui.dashboard.CampusZone
 import com.example.myiulms.domain.calendar.AcademicCalendar
 import com.example.myiulms.domain.calendar.AcademicCalendarEvent
 import com.example.myiulms.domain.calendar.AcademicTerm
@@ -34,10 +36,10 @@ class WidgetSummariesTest {
     @Test fun examSelectsNearestDatedUpcomingEntry() {
         val exams = listOf(
             ExamScheduleEntry("Monday, Nov 30th, 2026", "9:00 AM - 10:00 AM", "Course B", "", "", ""),
-            ExamScheduleEntry("Sunday, Nov 22nd, 2026", "9:00 AM - 10:00 AM", "Course A", "", "", ""),
-            ExamScheduleEntry("Unknown", "", "Unknown date", "", "", "")
+            ExamScheduleEntry("Sunday, Nov 22nd, 2026", "9:00 AM - 10:00 AM", "Course A", "", "", "")
         )
-        val summary = examWidgetSummary(exams, today, 600)
+        val now = today.atTime(10, 0).atZone(CampusZone).toInstant().toEpochMilli()
+        val summary = examWidgetSummary(ExamScheduleSnapshot(exams, now), now)
         assertEquals("Course A", summary.title)
         assertTrue(summary.subtitle.contains("2 days left"))
     }
@@ -47,8 +49,29 @@ class WidgetSummariesTest {
             ExamScheduleEntry("Unknown", "", "Unknown date", "", "", ""),
             ExamScheduleEntry("Thursday, Nov 19th, 2026", "", "Past course", "", "", "")
         )
-        assertEquals("Exam dates unavailable", examWidgetSummary(exams, today, 600).title)
-        assertEquals("No upcoming exams", examWidgetSummary(emptyList(), today, 600).title)
-        assertEquals("No saved exam schedule", examWidgetSummary(null, today, 600).title)
+        val now = today.atTime(10, 0).atZone(CampusZone).toInstant().toEpochMilli()
+        assertEquals("Schedule unavailable", examWidgetSummary(ExamScheduleSnapshot(exams, now), now).title)
+        assertEquals("Schedule unavailable", examWidgetSummary(ExamScheduleSnapshot(emptyList(), now), now).title)
+        assertEquals("Schedule unavailable", examWidgetSummary(null, now).title)
+    }
+
+    @Test fun examWidgetShowsLiveAndCompletedFromSharedStatus() {
+        val now = today.atTime(9, 0).atZone(CampusZone).toInstant().toEpochMilli()
+        val entry = ExamScheduleEntry("Friday, Nov 20th, 2026", "9:00 AM - 10:00 AM", "Example", "", "", "")
+        val snapshot = ExamScheduleSnapshot(listOf(entry), now)
+        assertTrue(examWidgetSummary(snapshot, now).subtitle.contains("In progress"))
+        assertEquals("Schedule completed", examWidgetSummary(snapshot, now + 60 * 60 * 1000L).title)
+    }
+
+    @Test fun olderButFreshScheduleRemainsCompletedAfterRefreshFailure() {
+        val now = today.atTime(10, 0).atZone(CampusZone).toInstant().toEpochMilli()
+        val entry = ExamScheduleEntry("Sunday, Nov 1st, 2026", "9:00 AM - 10:00 AM", "Example", "", "", "")
+        val snapshot = ExamScheduleSnapshot(listOf(entry), now, reliable = false)
+        val summary = examWidgetSummary(snapshot, now)
+        assertEquals("Schedule completed", summary.title)
+        assertTrue(summary.subtitle.contains("refresh failed"))
+        val saved = examWidgetSummary(snapshot.copy(fetchedAtMillis = now - 2 * 24 * 60 * 60 * 1000L, reliable = true), now)
+        assertEquals("Schedule completed", saved.title)
+        assertTrue(saved.subtitle.contains("Previous schedule"))
     }
 }

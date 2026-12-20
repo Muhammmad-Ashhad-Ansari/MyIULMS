@@ -390,6 +390,7 @@ class MainViewModel(
             examSchedule = exams.payload.toModel()
             examScheduleUpdatedAt = exams.fetchedAt
             examScheduleFromCache = true
+            NextClassWidgetSession.setExamSnapshot(ExamScheduleSnapshot(examSchedule!!.entries, exams.fetchedAt, NextClassWidgetSession.examCacheReliable(getApplication())))
         }
         if (weeklySchedule == null && weekly != null) {
             weeklySchedule = weekly.payload
@@ -906,11 +907,18 @@ class MainViewModel(
                             examSchedule = update.value
                             examScheduleUpdatedAt = update.fetchedAt
                             examScheduleFromCache = update.fromCache
+                            if (!update.fromCache) NextClassWidgetSession.markExamRefresh(getApplication(), failed = false)
+                            NextClassWidgetSession.setExamSnapshot(ExamScheduleSnapshot(update.value.entries, update.fetchedAt, NextClassWidgetSession.examCacheReliable(getApplication())))
                             if (!update.fromCache) NextClassWidgetSession.onDataChanged(getApplication())
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        NextClassWidgetSession.markExamRefresh(getApplication(), failed = true)
+                        NextClassWidgetSession.setExamSnapshot(
+                            ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L, reliable = false)
+                        )
+                        NextClassWidgetSession.onDataChanged(getApplication())
                         examFailure = e
                     }
                 }
@@ -943,6 +951,7 @@ class MainViewModel(
     }
 
     private fun clearExamSchedule() {
+        NextClassWidgetSession.setExamSnapshot(null)
         examSchedule = null
         examScheduleUpdatedAt = null
         examScheduleFromCache = false

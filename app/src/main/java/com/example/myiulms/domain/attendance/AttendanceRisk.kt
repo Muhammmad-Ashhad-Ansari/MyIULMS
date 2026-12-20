@@ -6,17 +6,12 @@ import com.example.myiulms.ui.dashboard.normalizeDay
 import com.example.myiulms.ui.policy.AcademicPolicy
 
 /**
- * How close a course is to the attendance F (below
- * [AcademicPolicy.ATTENDANCE_MIN_PERCENT], 75%: up to 25% of planned sessions may
- * be missed). Pure Kotlin, JVM-tested.
- *
- * The F limit is the allowed absence count itself: 25% of planned sessions,
- * rounded down (16 of 64, 8 of 32). The last safe absence is one less than that,
- * because the absence that reaches the limit earns F.
+ * Estimates the remaining absence allowance using the 2025 handbook's 25%
+ * maximum and a projected session count. Actual course rules and sessions can
+ * differ; this estimate is not a grade or eligibility decision.
  *
  * Levels: Safe with 5 or more safe absences left, Caution with 2-4, Danger with
- * 0-1 (the last absence or the next one earning F) or once the 75% minimum can
- * no longer be reached.
+ * 0-1 or once the estimated 75% minimum can no longer be reached.
  *
  * Planned sessions come from the course's own weekly timetable, verified on
  * real portal data:
@@ -40,11 +35,11 @@ data class AttendanceRisk(
     val level: AttendanceLevel,
     /** Null when the course's weekly meetings could not be determined. */
     val plannedSessions: Int? = null,
-    /** Absences that earn F: 25% of planned sessions, rounded down. */
+    /** First absence above the estimated allowance. */
     val fLimit: Int? = null,
-    /** Last absence that still clears 75%, i.e. fLimit - 1. */
+    /** Estimated allowed absences, i.e. 25% of planned sessions rounded down. */
     val maxSafe: Int? = null,
-    /** maxSafe minus absent; 0 means the next absence earns F, negative means F is reached. */
+    /** Estimated allowance minus absences; negative means above the estimate. */
     val safeLeft: Int? = null,
     /** Highest attendance % still reachable by attending every remaining session. */
     val bestPossiblePercent: Int? = null
@@ -85,8 +80,8 @@ fun assessAttendance(
     // Make-up classes can push the real count past the plan; never plan fewer
     // sessions than have already been held.
     val planned = maxOf(meetings * semesterWeeks * sessionsPerMeeting(course.sessionHeaders), course.totalSessions)
-    val fLimit = planned * (100 - minPercent) / 100
-    val maxSafe = (fLimit - 1).coerceAtLeast(0)
+    val maxSafe = planned * (100 - minPercent) / 100
+    val fLimit = maxSafe + 1
     val safeLeft = maxSafe - course.absent
     val remaining = planned - course.totalSessions
     val best = (course.present + remaining) * 100 / planned
@@ -100,23 +95,21 @@ fun assessAttendance(
     return AttendanceRisk(level, planned, fLimit, maxSafe, safeLeft, best)
 }
 
-/** True once the absence count earns F; false at the last safe absences. */
-fun attendanceIsBarred(risk: AttendanceRisk): Boolean =
+/** True when the recorded absence count exceeds the projected allowance. */
+fun attendanceExceedsEstimate(risk: AttendanceRisk): Boolean =
     risk.level == AttendanceLevel.Danger && (risk.safeLeft ?: 0) < 0
 
 /**
- * Headline for the course card: "5 absences left", "1 absence left",
- * "0 left · Next = F", or "F · Not eligible". Null when the course's weekly
- * meetings are unknown.
+ * Headline for the course card; the allowance is always explicitly an estimate.
  */
 fun attendanceRiskLabel(risk: AttendanceRisk): String? {
     val left = risk.safeLeft ?: return null
     return when (risk.level) {
-        AttendanceLevel.Safe, AttendanceLevel.Caution -> "$left absences left"
+        AttendanceLevel.Safe, AttendanceLevel.Caution -> "Est. $left absences left"
         AttendanceLevel.Danger -> when {
-            left == 1 -> "1 absence left"
-            left == 0 -> "0 left · Next = F"
-            else -> "F · Not eligible"
+            left == 1 -> "Est. 1 absence left"
+            left == 0 -> "Estimated limit reached"
+            else -> "Over estimated limit"
         }
         AttendanceLevel.Unknown -> null
     }
@@ -127,6 +120,6 @@ fun attendanceRiskLabel(risk: AttendanceRisk): String? {
  * unclamped, so 16 / 16 and 17 / 16 both show instead of hiding the overage.
  */
 fun attendanceUsageLabel(risk: AttendanceRisk, absent: Int): String? {
-    val fLimit = risk.fLimit ?: return null
-    return "$absent / $fLimit"
+    val allowance = risk.maxSafe ?: return null
+    return "$absent / $allowance"
 }

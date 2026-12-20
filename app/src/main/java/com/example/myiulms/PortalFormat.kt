@@ -6,6 +6,7 @@ import com.example.myiulms.ui.dashboard.parseScheduleInterval
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import java.util.Locale
 
 /*
@@ -13,9 +14,9 @@ import java.util.Locale
  * JVM-tested. Anything that does not parse is shown exactly as the portal sent it.
  */
 
-private val PortalLongDate = DateTimeFormatter.ofPattern("EEEE, d MMMM, yyyy", Locale.ENGLISH)
+private val PortalLongDate = DateTimeFormatter.ofPattern("EEEE, d MMMM, uuuu", Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT)
 // The exam schedule abbreviates the month: "Sunday, Nov 22nd, 2026".
-private val PortalExamDate = DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy", Locale.ENGLISH)
+private val PortalExamDate = DateTimeFormatter.ofPattern("EEEE, MMM d, uuuu", Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT)
 private val ShortDate = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
 private val OrdinalSuffix = Regex("(?<=\\d)(st|nd|rd|th)")
 
@@ -67,26 +68,30 @@ fun examCountdown(daysUntil: Long): String = when {
 }
 
 /** Where an exam sits relative to now. */
-enum class ExamPhase { Upcoming, InProgress, Passed }
+enum class ExamPhase { Upcoming, InProgress, Passed, Unavailable }
 
 /**
  * Resolves an exam's phase. A date alone decides most cases; on exam day the
- * time range decides, and an unparsable time keeps the exam [ExamPhase.Upcoming]
- * rather than hiding it behind a "Passed" label we cannot justify.
+ * time range decides; an unknown date or same-day time is unavailable.
  */
 fun examPhase(
     entry: ExamScheduleEntry,
     today: LocalDate,
     nowMinuteOfDay: Int? = null
 ): ExamPhase {
-    val date = parsePortalDate(entry.dayAndDate) ?: return ExamPhase.Upcoming
-    if (date.isBefore(today)) return ExamPhase.Passed
-    if (date.isAfter(today)) return ExamPhase.Upcoming
-    val interval = parseScheduleInterval(entry.time) ?: return ExamPhase.Upcoming
-    val now = nowMinuteOfDay ?: return ExamPhase.Upcoming
+    val date = parsePortalDate(entry.dayAndDate) ?: return ExamPhase.Unavailable
+    val interval = parseScheduleInterval(entry.time) ?: return ExamPhase.Unavailable
+    if (nowMinuteOfDay == null) {
+        if (date.isAfter(today)) return ExamPhase.Upcoming
+        if (date.isBefore(today) && (interval.endMinuteOfDay <= 1440 || date.plusDays(1).isBefore(today))) return ExamPhase.Passed
+        return ExamPhase.Unavailable
+    }
+    val start = date.toEpochDay() * 1440 + interval.startMinuteOfDay
+    val end = date.toEpochDay() * 1440 + interval.endMinuteOfDay
+    val now = today.toEpochDay() * 1440 + nowMinuteOfDay
     return when {
-        now >= interval.endMinuteOfDay -> ExamPhase.Passed
-        now >= interval.startMinuteOfDay -> ExamPhase.InProgress
+        now >= end -> ExamPhase.Passed
+        now >= start -> ExamPhase.InProgress
         else -> ExamPhase.Upcoming
     }
 }

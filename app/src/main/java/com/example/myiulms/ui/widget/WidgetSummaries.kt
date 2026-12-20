@@ -1,10 +1,12 @@
 package com.example.myiulms.ui.widget
 
-import com.example.myiulms.ExamScheduleEntry
+import com.example.myiulms.ExamScheduleSnapshot
+import com.example.myiulms.ExamScheduleStatus
+import com.example.myiulms.EXAM_STATUS_MAX_AGE_MILLIS
+import com.example.myiulms.examScheduleStatus
 import com.example.myiulms.domain.calendar.AcademicCalendar
 import com.example.myiulms.domain.calendar.CalendarEventStatus
 import com.example.myiulms.examCountdown
-import com.example.myiulms.nextExamIndex
 import com.example.myiulms.parsePortalDate
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -27,15 +29,19 @@ internal fun calendarWidgetSummary(calendar: AcademicCalendar?, today: LocalDate
     return WidgetSummary(selected.event.title, "Tentative · $date · $status", term.shortLabel)
 }
 
-internal fun examWidgetSummary(entries: List<ExamScheduleEntry>?, today: LocalDate, minute: Int): WidgetSummary {
-    if (entries == null) return WidgetSummary("No saved exam schedule", "Open Exam Schedule to check", "SAVED EXAMS")
-    val index = nextExamIndex(entries, today, minute)
-        ?: return if (entries.any { parsePortalDate(it.dayAndDate) == null }) {
-            WidgetSummary("Exam dates unavailable", "Open Exam Schedule to check", "SAVED EXAMS")
-        } else WidgetSummary("No upcoming exams", "Check the app for updates", "SAVED EXAMS")
-    val exam = entries[index]
+internal fun examWidgetSummary(snapshot: ExamScheduleSnapshot?, nowMillis: Long): WidgetSummary {
+    val status = examScheduleStatus(snapshot, nowMillis)
+    if (status == ExamScheduleStatus.Unavailable) return WidgetSummary("Schedule unavailable", "Open Exam Schedule to check", "UNAVAILABLE")
+    if (status == ExamScheduleStatus.Completed) return WidgetSummary("Schedule completed", when {
+        snapshot?.reliable == false -> "Previous schedule · refresh failed"
+        snapshot != null && nowMillis - snapshot.fetchedAtMillis >= EXAM_STATUS_MAX_AGE_MILLIS -> "Previous schedule · refresh to check"
+        else -> "Exams in this schedule have ended"
+    }, "COMPLETED")
+    status as ExamScheduleStatus.Upcoming
+    val exam = snapshot!!.entries[status.index]
+    val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(com.example.myiulms.ui.dashboard.CampusZone).toLocalDate()
     val date = parsePortalDate(exam.dayAndDate)!!
     val days = ChronoUnit.DAYS.between(today, date)
     val formatted = date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
-    return WidgetSummary(exam.courseTitle.ifBlank { "Upcoming exam" }, "$formatted · ${examCountdown(days)}", exam.time.ifBlank { "SAVED EXAMS" })
+    return WidgetSummary(exam.courseTitle, "$formatted · ${if (status.inProgress) "In progress" else examCountdown(days)}${if (!snapshot.reliable) " · refresh failed" else ""}", "UPCOMING · ${exam.time}")
 }

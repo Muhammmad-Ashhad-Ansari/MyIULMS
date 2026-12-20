@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <img alt="Release v1.4.1" src="https://img.shields.io/badge/Release-v1.4.1-3fb950?style=for-the-badge">
+  <img alt="Release v1.5.0" src="https://img.shields.io/badge/Release-v1.5.0-3fb950?style=for-the-badge">
   <img alt="Target SDK 37" src="https://img.shields.io/badge/Target%20SDK-Android%2037-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="388 JVM tests" src="https://img.shields.io/badge/JVM%20Tests-388-3fb950?style=for-the-badge">
+  <img alt="407 JVM tests" src="https://img.shields.io/badge/JVM%20Tests-407-3fb950?style=for-the-badge">
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
 </p>
 
 <p align="center">Kotlin · Jetpack Compose · Material 3 · OkHttp · Jsoup</p>
 
 <p align="center">
-  <a href="../../releases/tag/v1.4.1"><strong>⬇ Download v1.4.1 APK</strong></a>
+  <a href="../../releases/tag/v1.5.0"><strong>⬇ Download v1.5.0 APK</strong></a>
   · <a href="../../issues">Report an issue</a>
 </p>
 
@@ -33,14 +33,14 @@ The five primary destinations are fixed in this order:
 | Destination | What it provides |
 |---|---|
 | **Schedule** | Weekly classes first, then exam schedule; class reminders and the next-class widget use the saved weekly timetable when available. |
-| **Attendance** | Overall and course-level attendance, session details, and attendance-risk guidance. |
+| **Attendance** | Overall and course-level attendance, session details, and estimated attendance-risk guidance. |
 | **Result** | Semester result information and a separate, lazy-loaded **Midterm** view when the portal publishes it. |
 | **Transcript** | Portal transcript rows, CGPA, credit progress, and optional calculated insights. |
 | **Vouchers** | Outstanding vouchers with PDF/print handling when the portal provides it. |
 
 The top-bar overflow menu also opens a public **Academic Calendar** sheet. It is intentionally the calendar’s only in-app entry point: the Schedule screen remains clean and starts with its Weekly Classes / Exam Schedule control, without a calendar strip, pill, or milestone card.
 
-Other capabilities include remembered credentials (opt-in), password-manager autofill, light and dark themes, pull-to-refresh, cached schedules for offline widget/reminder use, result/transcript/schedule sharing, a native faculty-evaluation flow, and a manual GitHub update check.
+Other capabilities include remembered credentials (opt-in), password-manager autofill, light and dark themes, pull-to-refresh, cached schedules for offline widget/reminder use, result/transcript/schedule sharing, a native faculty-evaluation flow, and a manual GitHub update check. Home-screen widgets offer a next-class view, today's classes, an exam countdown, and a public calendar milestone. The academic policy sheet reproduces grading tables from the 2025 undergraduate handbook and links to university scholarship information; confirm current rules and your applicable scheme with the Registrar.
 
 ## Architecture
 
@@ -70,6 +70,8 @@ The calendar uses its own anonymous client with `CookieJar.NO_COOKIES`, separate
 | Public academic calendar | Independently of sign-in | Plain public JSON cache in `filesDir`; it contains no portal account data. |
 
 Sign-out ends the session and removes the private schedule/photo caches. It does not remove an opted-in remembered sign-in; sign in again with **Remember me** disabled, or uninstall the app, to remove it. Review any shared result, transcript, or schedule image before sending it, since it can contain account information.
+
+The exam screen and widget use the same status rules. A complete past schedule is marked completed, including an older saved copy; a failed refresh is shown separately. An incomplete schedule or an out-of-date copy containing upcoming exams is unavailable until it can be checked again.
 
 ## Portal states and limitations
 
@@ -103,7 +105,7 @@ On macOS/Linux:
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Release builds are unsigned by default; use the established signing key for any distributed update and never commit keystores, credentials, APKs, or local signing configuration.
 
-At this revision, the JVM suite contains **39 suites and 388 tests**. It covers parser behavior, portal challenges and notices, schedules and reminders, encrypted cache ownership, midterm parsing, the public academic-calendar parser/cache, transcript analytics, evaluation logic, widget state, and presentation helpers. `lintDebug` is also part of the standard verification command.
+At this revision, the JVM suite contains **43 suites and 407 tests**. It covers parser behavior, portal challenges and notices, schedules and reminders, encrypted cache ownership, midterm parsing, the public academic-calendar parser/cache, transcript analytics, evaluation logic, widget state, policy reference data, and presentation helpers. `lintDebug` is also part of the standard verification command.
 
 ## Project map
 
@@ -126,7 +128,7 @@ app/src/main/java/com/example/myiulms/
 │   ├── calendar/                     # Calendar sheet, state, intents and menu entry
 │   ├── dashboard/                    # Schedule presentation and interval logic
 │   ├── login/                        # Sign-in UI and explanation sheet
-│   ├── widget/                       # Next-class Glance widget
+│   ├── widget/                       # Class, exam and public-calendar Glance widgets
 │   └── theme/                        # Material 3 colour, type, spacing and radius tokens
 └── alarms/                           # Alarm chain, reminders and receiver
 ```

@@ -125,9 +125,9 @@ fun gradeMeaning(grade: String): String {
         g == "A" || g == "A-" || g == "B+" -> "Strong"
         g.startsWith("B") -> "Average"
         g.startsWith("C") -> "Weak"
-        // D is a minimum-pass grade under the Main Campus scheme, so it must not
-        // share the "Critical" label with a failing F grade.
-        g == "D" -> "Minimum Pass"
+        // Applicable passing and degree requirements depend on the student's
+        // scheme; do not infer a pass verdict from the grade letter alone.
+        g == "D" || g == "D+" -> "Confirm requirements"
         g == "F" -> "Critical"
         else -> "Not counted"
     }

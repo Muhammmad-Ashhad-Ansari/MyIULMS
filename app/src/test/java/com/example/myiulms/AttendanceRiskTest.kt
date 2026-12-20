@@ -2,7 +2,7 @@ package com.example.myiulms
 
 import com.example.myiulms.domain.attendance.AttendanceLevel
 import com.example.myiulms.domain.attendance.assessAttendance
-import com.example.myiulms.domain.attendance.attendanceIsBarred
+import com.example.myiulms.domain.attendance.attendanceExceedsEstimate
 import com.example.myiulms.domain.attendance.attendanceRiskLabel
 import com.example.myiulms.domain.attendance.attendanceUsageLabel
 import com.example.myiulms.domain.attendance.edpCodeOf
@@ -57,23 +57,23 @@ class AttendanceRiskTest {
         course(name = "COMPUTER ARCHITECTURE (LAB) (032610612)", schedule = "SAT 8:30 AM 11:20 AM E-604", total = total, absent = absent)
 
     @Test
-    fun `twice-weekly theory reaches F at 16 absences`() {
+    fun `twice-weekly theory permits 16 estimated absences before exceeding the allowance`() {
         val risk = assessAttendance(theory(absent = 0))
         assertEquals(64, risk.plannedSessions)
-        assertEquals(16, risk.fLimit)
-        assertEquals(15, risk.maxSafe)
-        assertEquals(15, risk.safeLeft)
+        assertEquals(17, risk.fLimit)
+        assertEquals(16, risk.maxSafe)
+        assertEquals(16, risk.safeLeft)
         assertEquals(AttendanceLevel.Safe, risk.level)
-        assertFalse(attendanceIsBarred(risk))
+        assertFalse(attendanceExceedsEstimate(risk))
     }
 
     @Test
-    fun `once-weekly lab reaches F at 8 absences`() {
+    fun `once-weekly lab permits 8 estimated absences before exceeding the allowance`() {
         val risk = assessAttendance(lab(absent = 0))
         assertEquals(32, risk.plannedSessions)
-        assertEquals(8, risk.fLimit)
-        assertEquals(7, risk.maxSafe)
-        assertEquals(7, risk.safeLeft)
+        assertEquals(9, risk.fLimit)
+        assertEquals(8, risk.maxSafe)
+        assertEquals(8, risk.safeLeft)
     }
 
     @Test
@@ -86,7 +86,7 @@ class AttendanceRiskTest {
         )
         val risk = assessAttendance(noSchedule, timetable)
         assertEquals(64, risk.plannedSessions)
-        assertEquals(16, risk.fLimit)
+        assertEquals(17, risk.fLimit)
         assertEquals(AttendanceLevel.Unknown, assessAttendance(noSchedule, null).level)
     }
 
@@ -94,47 +94,47 @@ class AttendanceRiskTest {
 
     @Test
     fun `theory is safe down to 5 absences left and amber for 4 down to 2`() {
-        val fiveLeft = assessAttendance(theory(absent = 10))
+        val fiveLeft = assessAttendance(theory(absent = 11))
         assertEquals(AttendanceLevel.Safe, fiveLeft.level)
-        assertEquals("5 absences left", attendanceRiskLabel(fiveLeft))
-        assertEquals("10 / 16", attendanceUsageLabel(fiveLeft, 10))
+        assertEquals("Est. 5 absences left", attendanceRiskLabel(fiveLeft))
+        assertEquals("11 / 16", attendanceUsageLabel(fiveLeft, 11))
 
-        val fourLeft = assessAttendance(theory(absent = 11))
+        val fourLeft = assessAttendance(theory(absent = 12))
         assertEquals(AttendanceLevel.Caution, fourLeft.level)
-        assertEquals("4 absences left", attendanceRiskLabel(fourLeft))
+        assertEquals("Est. 4 absences left", attendanceRiskLabel(fourLeft))
 
-        val twoLeft = assessAttendance(theory(absent = 13))
+        val twoLeft = assessAttendance(theory(absent = 14))
         assertEquals(AttendanceLevel.Caution, twoLeft.level)
-        assertEquals("2 absences left", attendanceRiskLabel(twoLeft))
+        assertEquals("Est. 2 absences left", attendanceRiskLabel(twoLeft))
     }
 
     @Test
     fun `theory is red from 1 absence left through the limit`() {
-        val oneLeft = assessAttendance(theory(absent = 14))
+        val oneLeft = assessAttendance(theory(absent = 15))
         assertEquals(AttendanceLevel.Danger, oneLeft.level)
-        assertEquals("1 absence left", attendanceRiskLabel(oneLeft))
-        assertFalse(attendanceIsBarred(oneLeft))
-        assertEquals("14 / 16", attendanceUsageLabel(oneLeft, 14))
+        assertEquals("Est. 1 absence left", attendanceRiskLabel(oneLeft))
+        assertFalse(attendanceExceedsEstimate(oneLeft))
+        assertEquals("15 / 16", attendanceUsageLabel(oneLeft, 15))
 
-        val lastSafe = assessAttendance(theory(absent = 15))
+        val lastSafe = assessAttendance(theory(absent = 16))
         assertEquals(AttendanceLevel.Danger, lastSafe.level)
-        assertEquals("0 left · Next = F", attendanceRiskLabel(lastSafe))
-        assertFalse(attendanceIsBarred(lastSafe))
-        assertEquals("15 / 16", attendanceUsageLabel(lastSafe, 15))
+        assertEquals("Estimated limit reached", attendanceRiskLabel(lastSafe))
+        assertFalse(attendanceExceedsEstimate(lastSafe))
+        assertEquals("16 / 16", attendanceUsageLabel(lastSafe, 16))
     }
 
     @Test
-    fun `theory is barred at and beyond 16 absences`() {
+    fun `theory exceeds the estimated limit only after 16 absences`() {
         val atLimit = assessAttendance(theory(absent = 16))
         assertEquals(AttendanceLevel.Danger, atLimit.level)
-        assertEquals("F · Not eligible", attendanceRiskLabel(atLimit))
-        assertTrue(attendanceIsBarred(atLimit))
+        assertEquals("Estimated limit reached", attendanceRiskLabel(atLimit))
+        assertFalse(attendanceExceedsEstimate(atLimit))
         assertEquals("16 / 16", attendanceUsageLabel(atLimit, 16))
 
         val over = assessAttendance(theory(absent = 17))
         assertEquals(AttendanceLevel.Danger, over.level)
-        assertEquals("F · Not eligible", attendanceRiskLabel(over))
-        assertTrue(attendanceIsBarred(over))
+        assertEquals("Over estimated limit", attendanceRiskLabel(over))
+        assertTrue(attendanceExceedsEstimate(over))
         assertEquals("17 / 16", attendanceUsageLabel(over, 17))
     }
 
@@ -142,46 +142,46 @@ class AttendanceRiskTest {
 
     @Test
     fun `lab is safe down to 5 absences left and amber for 4 down to 2`() {
-        val fiveLeft = assessAttendance(lab(absent = 2))
+        val fiveLeft = assessAttendance(lab(absent = 3))
         assertEquals(AttendanceLevel.Safe, fiveLeft.level)
-        assertEquals("5 absences left", attendanceRiskLabel(fiveLeft))
-        assertEquals("2 / 8", attendanceUsageLabel(fiveLeft, 2))
+        assertEquals("Est. 5 absences left", attendanceRiskLabel(fiveLeft))
+        assertEquals("3 / 8", attendanceUsageLabel(fiveLeft, 3))
 
-        val fourLeft = assessAttendance(lab(absent = 3))
+        val fourLeft = assessAttendance(lab(absent = 4))
         assertEquals(AttendanceLevel.Caution, fourLeft.level)
-        assertEquals("4 absences left", attendanceRiskLabel(fourLeft))
+        assertEquals("Est. 4 absences left", attendanceRiskLabel(fourLeft))
 
-        val twoLeft = assessAttendance(lab(absent = 5))
+        val twoLeft = assessAttendance(lab(absent = 6))
         assertEquals(AttendanceLevel.Caution, twoLeft.level)
-        assertEquals("2 absences left", attendanceRiskLabel(twoLeft))
+        assertEquals("Est. 2 absences left", attendanceRiskLabel(twoLeft))
     }
 
     @Test
     fun `lab is red from 1 absence left through the limit`() {
-        val oneLeft = assessAttendance(lab(absent = 6))
+        val oneLeft = assessAttendance(lab(absent = 7))
         assertEquals(AttendanceLevel.Danger, oneLeft.level)
-        assertEquals("1 absence left", attendanceRiskLabel(oneLeft))
-        assertFalse(attendanceIsBarred(oneLeft))
-        assertEquals("6 / 8", attendanceUsageLabel(oneLeft, 6))
+        assertEquals("Est. 1 absence left", attendanceRiskLabel(oneLeft))
+        assertFalse(attendanceExceedsEstimate(oneLeft))
+        assertEquals("7 / 8", attendanceUsageLabel(oneLeft, 7))
 
-        val lastSafe = assessAttendance(lab(absent = 7))
+        val lastSafe = assessAttendance(lab(absent = 8))
         assertEquals(AttendanceLevel.Danger, lastSafe.level)
-        assertEquals("0 left · Next = F", attendanceRiskLabel(lastSafe))
-        assertFalse(attendanceIsBarred(lastSafe))
-        assertEquals("7 / 8", attendanceUsageLabel(lastSafe, 7))
+        assertEquals("Estimated limit reached", attendanceRiskLabel(lastSafe))
+        assertFalse(attendanceExceedsEstimate(lastSafe))
+        assertEquals("8 / 8", attendanceUsageLabel(lastSafe, 8))
     }
 
     @Test
-    fun `lab is barred at and beyond 8 absences`() {
+    fun `lab exceeds the estimated limit only after 8 absences`() {
         val atLimit = assessAttendance(lab(absent = 8))
         assertEquals(AttendanceLevel.Danger, atLimit.level)
-        assertEquals("F · Not eligible", attendanceRiskLabel(atLimit))
-        assertTrue(attendanceIsBarred(atLimit))
+        assertEquals("Estimated limit reached", attendanceRiskLabel(atLimit))
+        assertFalse(attendanceExceedsEstimate(atLimit))
         assertEquals("8 / 8", attendanceUsageLabel(atLimit, 8))
 
         val over = assessAttendance(lab(absent = 9))
-        assertEquals("F · Not eligible", attendanceRiskLabel(over))
-        assertTrue(attendanceIsBarred(over))
+        assertEquals("Over estimated limit", attendanceRiskLabel(over))
+        assertTrue(attendanceExceedsEstimate(over))
         assertEquals("9 / 8", attendanceUsageLabel(over, 9))
     }
 
@@ -192,7 +192,7 @@ class AttendanceRiskTest {
         // 2 sessions held, both absent: 0% so far, but only 2 of the 16 limit used.
         val risk = assessAttendance(course(total = 2, absent = 2))
         assertEquals(AttendanceLevel.Safe, risk.level)
-        assertEquals(13, risk.safeLeft)
+        assertEquals(14, risk.safeLeft)
     }
 
     @Test
@@ -207,7 +207,17 @@ class AttendanceRiskTest {
     fun `make-up sessions beyond the plan raise the plan`() {
         val risk = assessAttendance(course(total = 70, absent = 0))
         assertEquals(70, risk.plannedSessions)
-        assertEquals(17, risk.fLimit)
+        assertEquals(18, risk.fLimit)
         assertEquals(100, risk.bestPossiblePercent)
+    }
+
+    @Test
+    fun `fractional allowance is rounded down before checking whether it is exceeded`() {
+        val atAllowance = assessAttendance(course(total = 70, absent = 17))
+        val aboveAllowance = assessAttendance(course(total = 70, absent = 18))
+        assertEquals(17, atAllowance.maxSafe)
+        assertFalse(attendanceExceedsEstimate(atAllowance))
+        assertTrue(attendanceExceedsEstimate(aboveAllowance))
+        assertEquals("Over estimated limit", attendanceRiskLabel(aboveAllowance))
     }
 }

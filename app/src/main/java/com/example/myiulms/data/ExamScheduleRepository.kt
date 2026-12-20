@@ -9,7 +9,6 @@ import com.example.myiulms.domain.portal.PortalNoticeException
 import com.example.myiulms.domain.portal.detectPortalNotice
 import com.example.myiulms.parseExamSchedule
 import com.example.myiulms.parsePortalDate
-import com.example.myiulms.ui.dashboard.CampusZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -31,7 +30,7 @@ import java.time.LocalDate
 /** Exam cache has its own version, so a weekly shape change never invalidates it. */
 const val EXAM_CACHE_SCHEMA_VERSION = 1
 
-/** How long past the last exam a saved schedule may still be shown offline. */
+/** Age after which old dates can be labeled as historical in the UI. */
 const val EXAM_CACHE_GRACE_DAYS = 14L
 
 @Serializable
@@ -101,8 +100,12 @@ enum class ExamScheduleFetch {
  * and must never overwrite or wipe a good saved copy.
  */
 fun classifyExamSchedulePage(html: String, parsed: ExamSchedule): ExamScheduleFetch {
-    val heading = Jsoup.parse(html).select(".label-head-text").text()
+    val doc = Jsoup.parse(html)
+    val heading = doc.select(".label-head-text").text()
     if (!heading.contains("exam", ignoreCase = true)) return ExamScheduleFetch.Inconclusive
+    val dates = doc.select("td.dateStyle").size
+    val details = doc.select("td.detailsStyle").size
+    if (dates != details || dates != parsed.entries.size) return ExamScheduleFetch.Inconclusive
     return if (parsed.entries.isEmpty()) {
         ExamScheduleFetch.ConfirmedEmpty
     } else {
@@ -112,8 +115,8 @@ fun classifyExamSchedulePage(html: String, parsed: ExamSchedule): ExamScheduleFe
 
 /**
  * True when every exam date parses and the last one is more than [graceDays]
- * behind [today] in campus time. Entries with any unparsable date are never
- * expired: a date we cannot read is not evidence that the schedule is stale.
+ * behind [today] in campus time. This identifies historical dates for presentation,
+ * not whether a loaded schedule is valid. Unknown dates cannot establish age.
  */
 fun isExamScheduleExpired(
     entries: List<ExamScheduleEntry>,
@@ -162,20 +165,13 @@ class ExamScheduleRepository(
         cache.delete(EXAM_SCHEDULE)
     }
 
-    /**
-     * The saved exam schedule, but only if it belongs to [username]. An expired
-     * copy (every exam more than [EXAM_CACHE_GRACE_DAYS] past) is deleted and
-     * reads as a miss, so last term's dates are never shown offline.
-     */
+    /** The saved exam schedule, but only if it belongs to [username].
+     * Freshness and whether its exams have ended are evaluated separately by the UI. */
     suspend fun cachedExamScheduleFor(username: String): CacheEnvelope<CachedExamSchedule>? =
         withContext(Dispatchers.IO) {
             synchronized(ownerLock) {
                 val envelope = readEnvelope() ?: return@synchronized null
                 if (envelope.ownerHash != ownerHashOf(username)) return@synchronized null
-                if (isExamScheduleExpired(envelope.payload.toModel().entries, LocalDate.now(CampusZone))) {
-                    cache.delete(EXAM_SCHEDULE)
-                    return@synchronized null
-                }
                 envelope
             }
         }

@@ -21,14 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -85,7 +82,7 @@ private const val OPEN_ON_ITEM_INDEX = 0
  * Academic policy reference for [AcademicPolicy.CAMPUS].
  *
  * Section order is intentional and should be preserved:
- * new scheme, previous scheme, scholarship requirements, official sources.
+ * revised and earlier handbook schemes, scholarship guidance, official sources.
  * The list opens at the beginning; the section shortcuts navigate to each item.
  *
  * The sheet caps at 92% of screen height and scrolls internally so content is
@@ -155,7 +152,7 @@ fun AcademicPolicySheet(onDismissRequest: () -> Unit) {
                             Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                             Spacer(Modifier.width(AppSpacing.Sm))
                             Text(
-                                text = "Unofficial reference · Confirm applicable rules with the Registrar.",
+                                text = "Grading tables are from the 2025 undergraduate handbook and may have changed. Confirm your applicable rules with the Registrar.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -193,7 +190,7 @@ private fun PolicySectionNavigation(onSectionClick: (Int) -> Unit) {
             .padding(horizontal = AppSpacing.Lg, vertical = AppSpacing.Sm),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.Sm)
     ) {
-        listOf("New grading", "Previous grading", "Scholarships", "Sources")
+        listOf("Revised grading", "Earlier grading", "Scholarships", "Sources")
             .forEachIndexed { index, title ->
                 Surface(
                     shape = RoundedCornerShape(AppRadius.Large),
@@ -252,11 +249,7 @@ private fun SheetHeader(onDismissRequest: () -> Unit) {
 }
 
 /**
- * Section title, cohort badge, and the passing-marks descriptor line.
- *
- * The descriptor is the highest-value line in the sheet: it states the pass
- * threshold and who it applies to, so a student can confirm their own situation
- * without reading the band table.
+ * Section title, source badge, and the context needed to interpret the table.
  */
 @Composable
 private fun SectionHeader(
@@ -498,134 +491,30 @@ private fun GradeBandTableSection(section: PolicySection) {
 
 @Composable
 private fun ScholarshipSection(section: PolicySection) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val waiverForeground = if (dark) WarningForegroundDark else WarningForegroundLight
-    val waiverContainer = if (dark) WarningContainerDark else WarningContainerLight
-
     Column {
         SectionHeader(
             title = section.title,
             subtitle = section.subtitle,
             badge = section.badge,
-            badgeTone = PolicyBadgeTone.SUCCESS
+            badgeTone = PolicyBadgeTone.CAUTION
         )
-
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(AppRadius.Large),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(
+            Row(
                 modifier = Modifier.padding(AppSpacing.Lg),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.Md)
+                verticalAlignment = Alignment.Top
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(AppSpacing.Sm))
-                    Text("Tuition fee waivers", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                }
-                AcademicPolicy.scholarshipTiers.forEach { tier ->
-                    ScholarshipTierRow(
-                        tier = tier,
-                        waiverContainer = waiverContainer,
-                        waiverForeground = waiverForeground
-                    )
-                }
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                )
-
-                Text("Eligibility conditions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                ConditionChips()
-
+                Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(AppSpacing.Sm))
                 Text(
-                    text = AcademicPolicy.scholarshipNote,
-                    style = MaterialTheme.typography.labelMedium,
+                    AcademicPolicy.scholarshipNote,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun ScholarshipTierRow(
-    tier: ScholarshipTier,
-    waiverContainer: Color,
-    waiverForeground: Color
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
-        shape = RoundedCornerShape(AppRadius.Medium),
-        modifier = Modifier.fillMaxWidth()
-    ) { Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .padding(horizontal = AppSpacing.Md, vertical = AppSpacing.Sm)
-            .semantics {
-                contentDescription = "${tier.bracket}, ${tier.waiver} tuition fee waiver, ${tier.condition}"
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("SEMESTER GPA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(tier.bracket, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-        }
-
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-            contentDescription = null,
-            modifier = Modifier
-                .padding(horizontal = AppSpacing.Sm)
-                .size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Surface(
-            color = waiverContainer,
-            shape = RoundedCornerShape(AppRadius.Small)
-        ) {
-            Text(
-                text = tier.waiver,
-                modifier = Modifier.padding(
-                    horizontal = AppSpacing.Md,
-                    vertical = AppSpacing.Sm
-                ),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = waiverForeground
-            )
-        }
-    } }
-}
-
-@Composable
-private fun ConditionChips() {
-    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.Sm)) {
-        AcademicPolicy.scholarshipConditionChips.forEach { chip ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = AppSpacing.Xs),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(AppSpacing.Sm))
-                    Text(
-                        text = chip,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
         }
     }
 }

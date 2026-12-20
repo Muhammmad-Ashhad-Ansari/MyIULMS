@@ -8,9 +8,9 @@ package com.example.myiulms.ui.policy
  * on these rules and the portal result is the source of truth for a student's
  * record.
  *
- * Every figure carries a [PolicyConfidence] so the UI stays explicit about what
- * is confirmed and what the student must confirm with the Office of the
- * Registrar. This type has no Compose imports so it stays unit-testable.
+ * Grading tables transcribe the linked 2025 undergraduate handbook. That
+ * publication may have been superseded; applicability must be confirmed with
+ * the Registrar. This type has no Compose imports so it stays unit-testable.
  */
 
 enum class PolicyConfidence { VERIFIED, CONTESTED, UNVERIFIED }
@@ -37,12 +37,6 @@ data class PolicySection(
     val notes: List<String> = emptyList()
 )
 
-data class ScholarshipTier(
-    val bracket: String,
-    val waiver: String,
-    val condition: String
-)
-
 data class PolicySource(
     val label: String,
     val url: String,
@@ -55,31 +49,28 @@ object AcademicPolicy {
     const val CAMPUS_LABEL = "Iqra University, $CAMPUS"
 
     const val OFFICIAL_POLICIES_URL = "https://iqra.edu.pk/iu-policies/"
-    const val OFFICIAL_SCHOLARSHIP_URL = "https://www.iqrauni.edu.pk/scholarships"
-    const val REGISTRAR_EMAIL = "verify@iqra.edu.pk"
+    const val HANDBOOK_URL = "https://iqra.edu.pk/wp-content/uploads/2026/04/IU-UG-Handbook-11.06.2025-v14.0-2.pdf#page=41"
+    const val OFFICIAL_SCHOLARSHIP_URL = "https://iqra.edu.pk/admission-hub/"
+    const val REGISTRAR_EMAIL = "registrar@iqra.edu.pk"
 
     // ---- Passing marks ----------------------------------------------------
 
-    const val PASS_THRESHOLD_PERCENT = 50
     // F below this, per course (official policy: 75%, i.e. up to 25% absences).
     // Also drives the Attendance screen's absence limits.
     const val ATTENDANCE_MIN_PERCENT = 75
-    const val PASSING_GRADE_LABEL = "D Grade"
-    const val PREVIOUS_PASS_THRESHOLD_PERCENT = 60
-    const val PREVIOUS_PASSING_GRADE_LABEL = "C Grade"
-
-    const val SCHOLARSHIP_MIN_CGPA = "3.50"
-    const val SCHOLARSHIP_CREDIT_HOURS_BACHELOR = 15
-    const val SCHOLARSHIP_CREDIT_HOURS_MASTERS = 12
 
     val sources = listOf(
         PolicySource(
-            label = "IU Policies",
-            url = OFFICIAL_POLICIES_URL,
+            label = "2025 Undergraduate Handbook · grading",
+            url = HANDBOOK_URL,
             isPrimary = true
         ),
         PolicySource(
-            label = "IU Scholarship Policy",
+            label = "IU Policies",
+            url = OFFICIAL_POLICIES_URL
+        ),
+        PolicySource(
+            label = "Admissions and scholarships",
             url = OFFICIAL_SCHOLARSHIP_URL
         )
     )
@@ -88,11 +79,10 @@ object AcademicPolicy {
 
     val newScheme = PolicySection(
         id = "new",
-        title = "New Grading Scheme (Batch Fall 2024 & Onwards)",
-        subtitle = "Passing Marks: $PASS_THRESHOLD_PERCENT% " +
-            "($PASSING_GRADE_LABEL) \u2022 Applies to Freshmen/Sophomores",
-        badge = "Freshmen/Sophomores",
-        badgeTone = PolicyBadgeTone.SUCCESS,
+        title = "Revised grading scheme",
+        subtitle = "The 2025 handbook says this scheme applies to newly admitted students from Spring 2025. Confirm your applicable scheme.",
+        badge = "2025 handbook",
+        badgeTone = PolicyBadgeTone.CAUTION,
         bands = listOf(
             GradeBand("A", "90% - 100%", "4.0", GradeTone.STRONG),
             GradeBand("A-", "85% - 89%", "3.67", GradeTone.STRONG),
@@ -101,23 +91,13 @@ object AcademicPolicy {
             GradeBand("B-", "70% - 74%", "2.67", GradeTone.AVERAGE),
             GradeBand("C+", "65% - 69%", "2.33", GradeTone.WEAK),
             GradeBand("C", "60% - 64%", "2.0", GradeTone.WEAK),
-            GradeBand(
-                letter = "D",
-                range = "$PASS_THRESHOLD_PERCENT% - 59%",
-                points = "1.0",
-                tone = GradeTone.CRITICAL
-            ),
-            GradeBand("F", "Below $PASS_THRESHOLD_PERCENT%", "0.0", GradeTone.CRITICAL),
-            GradeBand(
-                letter = "F",
-                range = "Attendance below $ATTENDANCE_MIN_PERCENT%",
-                points = "0.0",
-                tone = GradeTone.CRITICAL
-            )
+            GradeBand("C-", "56% - 59%", "1.67", GradeTone.WEAK),
+            GradeBand("D+", "53% - 55%", "1.33", GradeTone.CRITICAL),
+            GradeBand("D", "50% - 52%", "1.0", GradeTone.CRITICAL),
+            GradeBand("F", "Below 50%", "0.0", GradeTone.CRITICAL)
         ),
         notes = listOf(
-            "D is the minimum passing grade and carries 1.0 grade point. " +
-                "F indicates an attendance lock, not academic effort."
+            "These bands reproduce the 2025 handbook. They do not determine your result or eligibility."
         )
     )
 
@@ -125,10 +105,9 @@ object AcademicPolicy {
 
     val oldScheme = PolicySection(
         id = "old",
-        title = "Old Grading Scheme (Till Fall 2024)",
-        subtitle = "Passing Marks: $PREVIOUS_PASS_THRESHOLD_PERCENT% " +
-            "($PREVIOUS_PASSING_GRADE_LABEL) \u2022 Applies to Seniors/Juniors",
-        badge = "Seniors/Juniors",
+        title = "Earlier grading scheme",
+        subtitle = "The 2025 handbook describes this scheme as applying through Fall 2024. Confirm your applicable scheme.",
+        badge = "2025 handbook",
         badgeTone = PolicyBadgeTone.CAUTION,
         bands = listOf(
             GradeBand("A", "88% - 100%", "4.0", GradeTone.STRONG),
@@ -139,10 +118,7 @@ object AcademicPolicy {
             GradeBand("F", "Below 60%", "0.0", GradeTone.CRITICAL)
         ),
         notes = listOf(
-            "Under this scheme there is no D grade. C at $PREVIOUS_PASS_THRESHOLD_PERCENT% " +
-                "is the minimum passing grade.",
-            "Ask the Registrar which scheme applies to you. Do not judge a pass " +
-                "or fail from this table alone."
+            "These bands reproduce the 2025 handbook. Ask the Registrar which rules apply to you."
         )
     )
 
@@ -150,29 +126,10 @@ object AcademicPolicy {
 
     val scholarship = PolicySection(
         id = "scholarship",
-        title = "Scholarship Requirements",
-        subtitle = "Tuition-fee waiver by semester GPA. Every tier requires a " +
-            "cumulative CGPA of $SCHOLARSHIP_MIN_CGPA or above.",
-        badge = "CGPA $SCHOLARSHIP_MIN_CGPA+"
+        title = "Scholarships",
+        subtitle = "Requirements can vary by programme and scholarship.",
+        badge = "Confirm current rules"
     )
 
-    val scholarshipTiers = listOf(
-        ScholarshipTier("4.00 GPA", "60%", "CGPA $SCHOLARSHIP_MIN_CGPA or above"),
-        ScholarshipTier("3.75 - 3.99 GPA", "40%", "CGPA $SCHOLARSHIP_MIN_CGPA or above"),
-        ScholarshipTier("3.50 - 3.74 GPA", "20%", "CGPA $SCHOLARSHIP_MIN_CGPA or above")
-    )
-
-    val scholarshipConditionChips = listOf(
-        "CGPA $SCHOLARSHIP_MIN_CGPA+ required",
-        "Load: $SCHOLARSHIP_CREDIT_HOURS_BACHELOR Cr. Hrs (BS) / " +
-            "$SCHOLARSHIP_CREDIT_HOURS_MASTERS Cr. Hrs (MS)",
-        "Projects and theses excluded",
-        "No F, W, or I grade",
-        "Capped at 10% of cohort",
-        "No pending disciplinary case",
-        "Reviewed each semester"
-    )
-
-    val scholarshipNote = "Confirm the credit-hour load for your programme with " +
-        "the Registrar."
+    val scholarshipNote = "Current award amounts, grade requirements and eligibility could not be verified for your programme. Consult the university's scholarship information and confirm the applicable rules with the Registrar."
 }

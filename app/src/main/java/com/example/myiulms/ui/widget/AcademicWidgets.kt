@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -42,6 +43,7 @@ import androidx.glance.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myiulms.MainActivity
+import com.example.myiulms.ExamScheduleSnapshot
 import com.example.myiulms.R
 import com.example.myiulms.appContainer
 import com.example.myiulms.data.toModel
@@ -86,22 +88,26 @@ class ExamCountdownWidget : GlanceAppWidget() {
         val session = NextClassWidgetSession.signedIn(context)
         provideContent {
             val signedIn by session.collectAsState()
+            val liveSnapshot by NextClassWidgetSession.examSnapshot().collectAsState()
             val tick by NextClassRefresh.ticks.collectAsState()
-            val entries by produceState<List<com.example.myiulms.ExamScheduleEntry>?>(null, tick, signedIn) {
+            val cachedSnapshot by produceState<ExamScheduleSnapshot?>(null, tick, signedIn, liveSnapshot) {
                 value = null
-                if (signedIn) {
+                if (signedIn && liveSnapshot == null) {
                     value = withContext(Dispatchers.IO) {
                         runCatching {
                             val user = context.appContainer.secureStore.load()?.first
                             if (user == null) null else context.appContainer.examScheduleRepo
-                                .cachedExamScheduleFor(user)?.payload?.toModel()?.entries
+                                .cachedExamScheduleFor(user)?.let { ExamScheduleSnapshot(it.payload.toModel().entries, it.fetchedAt, NextClassWidgetSession.examCacheReliable(context)) }
                         }.getOrNull()
                     }
                 }
             }
             val now = System.currentTimeMillis()
-            val summary = if (!signedIn) WidgetSummary("Signed out", "Open MyIULMS to sign in", "EXAM COUNTDOWN")
-                else examWidgetSummary(entries, LocalDate.now(CampusZone), minuteOfDay(now))
+            LaunchedEffect(signedIn, liveSnapshot, cachedSnapshot, tick) {
+                ExamWidgetRefresh.schedule(context, if (signedIn) liveSnapshot ?: cachedSnapshot else null)
+            }
+            val summary = if (!signedIn) WidgetSummary("Schedule unavailable", "Open MyIULMS to sign in", "UNAVAILABLE")
+                else examWidgetSummary(liveSnapshot ?: cachedSnapshot, now)
             GlanceTheme(colors = ColorProviders(light = LightColors, dark = DarkColors)) {
                 SummaryWidget("EXAM COUNTDOWN", summary)
             }
@@ -204,6 +210,10 @@ class AcademicCalendarWidgetReceiver : RefreshingWidgetReceiver() {
 
 class ExamCountdownWidgetReceiver : RefreshingWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ExamCountdownWidget()
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        ExamWidgetRefresh.schedule(context, null)
+    }
 }
 
 class TodayClassesWidgetReceiver : RefreshingWidgetReceiver() {

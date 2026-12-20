@@ -6,6 +6,11 @@ import org.junit.Test
 
 class TranscriptAnalyticsTest {
 
+    @Test fun dGradesDoNotClaimAnUnverifiedPassVerdict() {
+        assertEquals("Confirm requirements", gradeMeaning("D"))
+        assertEquals("Confirm requirements", gradeMeaning("D+"))
+    }
+
     @Test
     fun theoryAndLabWithSameCodeAreBothCounted() {
         val courses = listOf(

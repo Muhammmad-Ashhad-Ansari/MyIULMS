@@ -52,7 +52,7 @@ fun PolicyOverflowItem(onDismissMenu: () -> Unit) {
 /** Low-emphasis inline link for contextual surfaces such as the fee screen. */
 @Composable
 fun PolicyTextLink(
-    text: String = "How the merit scholarship works",
+    text: String = "Scholarship information",
     modifier: Modifier = Modifier
 ) {
     val policy = LocalAcademicPolicyState.current

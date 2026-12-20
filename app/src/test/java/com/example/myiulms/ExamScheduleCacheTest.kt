@@ -105,6 +105,8 @@ class ExamScheduleCacheTest {
         val html = """
             <html><body>
               <div class="label-head"><span class="label-head-text">Tentative Schedule for Final Exam</span></div>
+              <table><tr><td class="dateStyle"></td><td class="detailsStyle"></td></tr>
+              <tr><td class="dateStyle"></td><td class="detailsStyle"></td></tr></table>
             </body></html>
         """.trimIndent()
         assertEquals(ExamScheduleFetch.Published, classifyExamSchedulePage(html, schedule))
@@ -125,7 +127,7 @@ class ExamScheduleCacheTest {
               <table><tr><td class="dateStyle"></td></tr></table>
             </body></html>
         """.trimIndent()
-        assertEquals(ExamScheduleFetch.ConfirmedEmpty, classifyExamSchedulePage(emptyTable, emptySchedule))
+        assertEquals(ExamScheduleFetch.Inconclusive, classifyExamSchedulePage(emptyTable, emptySchedule))
     }
 
     @Test

@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import androidx.glance.appwidget.updateAll
 import com.example.myiulms.alarms.ClassAlertWork
 import com.example.myiulms.alarms.WidgetAlarmScheduler
+import com.example.myiulms.ExamScheduleSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,8 +24,22 @@ import kotlinx.coroutines.launch
  * restored phone never shows a signed-in widget for an app that is not.
  */
 object NextClassWidgetSession {
+    private val examSnapshot = MutableStateFlow<ExamScheduleSnapshot?>(null)
+    fun examSnapshot(): StateFlow<ExamScheduleSnapshot?> = examSnapshot.asStateFlow()
+    fun setExamSnapshot(snapshot: ExamScheduleSnapshot?) { examSnapshot.value = snapshot }
     private const val PREFS = "iulms_widget"
     private const val KEY_SIGNED_IN = "signed_in"
+    private const val KEY_EXAM_REFRESH_FAILED = "exam_refresh_failed"
+
+    fun examCacheReliable(context: Context): Boolean =
+        !context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_EXAM_REFRESH_FAILED, false)
+
+    fun markExamRefresh(context: Context, failed: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_EXAM_REFRESH_FAILED, failed)
+        }
+    }
 
     // Process-wide: the update must outlive whichever screen triggered it.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,10 +55,10 @@ object NextClassWidgetSession {
      * Signing out wipes the widget's preferences entirely.
      */
     fun onAuthChanged(context: Context, signedIn: Boolean) {
+        if (!signedIn) setExamSnapshot(null)
         val app = context.applicationContext
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
-            clear()
-            if (signedIn) putBoolean(KEY_SIGNED_IN, true)
+            if (!signedIn) clear() else putBoolean(KEY_SIGNED_IN, true)
         }
         flow(app).value = signedIn
         NextClassRefresh.ticks.update { it + 1 }

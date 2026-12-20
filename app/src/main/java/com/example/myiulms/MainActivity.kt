@@ -143,7 +143,7 @@ import com.example.myiulms.ui.theme.GradeStrongLight
 import com.example.myiulms.ui.theme.GradeStrongDark
 import com.example.myiulms.ui.policy.AcademicPolicy
 import com.example.myiulms.domain.attendance.SEMESTER_WEEKS
-import com.example.myiulms.domain.attendance.attendanceIsBarred
+import com.example.myiulms.domain.attendance.attendanceExceedsEstimate
 import com.example.myiulms.domain.attendance.attendanceRiskLabel
 import com.example.myiulms.domain.attendance.attendanceUsageLabel
 import com.example.myiulms.domain.attendance.assessAttendance
@@ -193,6 +193,7 @@ import com.example.myiulms.ui.policy.PolicyInfoButton
 import com.example.myiulms.ui.policy.PolicyOverflowItem
 import com.example.myiulms.ui.widget.EXTRA_OPEN_TAB
 import com.example.myiulms.ui.widget.EXTRA_OPEN_EXAM_SCHEDULE
+import com.example.myiulms.ui.unavailableExamPresentation
 import com.example.myiulms.ui.policy.rememberAcademicPolicyState
 import com.example.myiulms.ui.calendar.AcademicCalendarHost
 import com.example.myiulms.ui.calendar.AcademicCalendarOverflowItem
@@ -750,6 +751,7 @@ private fun HomeScreen(
                         snackbarHostState = snackbarHostState,
                         studentName = vm.studentName,
                         rememberMe = vm.rememberMe,
+                        examFromCache = vm.examScheduleFromCache,
                         preview = true,
                         modifier = Modifier
                             .fillMaxSize()
@@ -804,6 +806,7 @@ private fun HomeScreen(
                                     snackbarHostState = snackbarHostState,
                                     studentName = vm.studentName,
                                     rememberMe = vm.rememberMe,
+                                    examFromCache = vm.examScheduleFromCache,
                                     selectedSubTabOverride = scheduleSubTab,
                                     onSelectSubTab = { scheduleSubTab = it }
                                 )
@@ -2629,6 +2632,7 @@ private fun SchedulesScreen(
     snackbarHostState: SnackbarHostState,
     studentName: String?,
     rememberMe: Boolean,
+    examFromCache: Boolean,
     modifier: Modifier = Modifier,
     // True for the predictive-back mirror behind the pager: content only, no
     // second set of side effects (see ScheduleTips.interactive).
@@ -2694,7 +2698,8 @@ private fun SchedulesScreen(
                             onRetry,
                             onPullRefresh,
                             manualPull,
-                            studentName
+                            studentName,
+                            examFromCache
                         )
                     }
                 }
@@ -2710,7 +2715,8 @@ private fun ExamScheduleContent(
     onRetry: () -> Unit,
     onPullRefresh: () -> Unit,
     manualPull: ManualPull,
-    studentName: String?
+    studentName: String?,
+    examFromCache: Boolean
 ) {
     if (schedule == null) {
         LoadStateContent("Loading exam schedule…", screenState, onRetry)
@@ -2724,18 +2730,34 @@ private fun ExamScheduleContent(
 
     // Campus "today", not the device zone: a student abroad must see the same
     // countdown as one on campus.
-    val today = remember { LocalDate.now(CampusZone) }
-    val nowMinute = remember { minuteOfDay() }
+    var examNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val examLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(examLifecycle) {
+        examLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                examNow = System.currentTimeMillis()
+                delay(60_000L - examNow % 60_000L)
+            }
+        }
+    }
+    val snapshot by NextClassWidgetSession.examSnapshot().collectAsState()
+    LaunchedEffect(snapshot) { examNow = System.currentTimeMillis() }
+    val today = java.time.Instant.ofEpochMilli(examNow).atZone(CampusZone).toLocalDate()
+    val nowMinute = minuteOfDay(examNow)
+    val status = examScheduleStatus(snapshot, examNow)
+    val unavailable = unavailableExamPresentation(snapshot, examFromCache, screenState.loading, examNow)
     // Passed exams drop below the live/upcoming ones; the UI dims them and
     // labels the break so the reorder never looks like lost data.
-    val orderedEntries = remember(schedule.entries, today, nowMinute) {
-        orderExamsUpcomingFirst(schedule.entries, today, nowMinute)
+    val orderedEntries = remember(schedule.entries, today, nowMinute, status) {
+        if (status == ExamScheduleStatus.Unavailable) schedule.entries
+        else orderExamsUpcomingFirst(schedule.entries, today, nowMinute)
     }
-    val nextExam = remember(orderedEntries, today, nowMinute) {
-        nextExamIndex(orderedEntries, today, nowMinute)
+    val nextExam = remember(orderedEntries, today, nowMinute, status) {
+        if (status is ExamScheduleStatus.Upcoming) nextExamIndex(orderedEntries, today, nowMinute) else null
     }
-    val upcomingCount = remember(orderedEntries, today, nowMinute) {
-        orderedEntries.count { !examHasPassed(it, today, nowMinute) }
+    val upcomingCount = remember(orderedEntries, today, nowMinute, status) {
+        if (status == ExamScheduleStatus.Unavailable) orderedEntries.size
+        else orderedEntries.count { !examHasPassed(it, today, nowMinute) }
     }
 
     // Data-present branch only: `loading` here always means a refresh, never the first load.
@@ -2757,7 +2779,8 @@ private fun ExamScheduleContent(
             item {
                 ScreenHeading(
                     title = "Exam schedule",
-                    subtitle = distinctSubtitle(schedule.title, "Exam schedule", "Dates, times and rooms"),
+                    subtitle = distinctSubtitle(schedule.title, "Exam schedule", "Dates, times and rooms")
+                        .let { if (status == ExamScheduleStatus.Completed) "Completed · $it" else it },
                     // Same slot, glyph and muted tint as the other three screens.
                     action = {
                         IconButton(
@@ -2785,6 +2808,33 @@ private fun ExamScheduleContent(
                 )
             }
 
+            if (status != ExamScheduleStatus.Completed) {
+                item {
+                    Text(
+                        text = if (status is ExamScheduleStatus.Upcoming) "Upcoming" else unavailable.message,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            if (status != ExamScheduleStatus.Unavailable && snapshot?.reliable == false) {
+                item {
+                    Text(
+                        "Latest refresh failed · showing the previous schedule",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else if (status == ExamScheduleStatus.Completed && snapshot != null &&
+                examNow - snapshot!!.fetchedAtMillis >= EXAM_STATUS_MAX_AGE_MILLIS) {
+                item {
+                    Text(
+                        "Previous schedule · refresh to check for updates",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             if (schedule.entries.isEmpty()) {
                 item {
                     EmptyState(
@@ -2794,23 +2844,36 @@ private fun ExamScheduleContent(
                     )
                 }
             } else {
+                if (status == ExamScheduleStatus.Unavailable && unavailable.referenceOnly) {
+                    item {
+                        Text(
+                            "Older schedule · for reference only",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 itemsIndexed(orderedEntries.take(upcomingCount)) { index, entry ->
                     ExamScheduleCard(
                         entry = entry,
                         isNext = index == nextExam,
                         today = today,
-                        nowMinuteOfDay = nowMinute
+                        nowMinuteOfDay = nowMinute,
+                        showStatus = status != ExamScheduleStatus.Unavailable,
+                        referenceOnly = status == ExamScheduleStatus.Unavailable && unavailable.referenceOnly
                     )
                 }
                 if (upcomingCount < orderedEntries.size) {
-                    item {
-                        Text(
-                            text = "Completed",
-                            modifier = Modifier.padding(top = AppSpacing.Xs),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    if (status != ExamScheduleStatus.Completed) {
+                        item {
+                            Text(
+                                text = "Completed",
+                                modifier = Modifier.padding(top = AppSpacing.Xs),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     items(orderedEntries.drop(upcomingCount)) { entry ->
                         ExamScheduleCard(
@@ -4522,25 +4585,20 @@ private fun AttendanceRiskChip(risk: AttendanceRisk, absent: Int) {
     val label = attendanceRiskLabel(risk) ?: return
     val fg = attendanceRiskColor(risk.level) ?: return
     val usage = attendanceUsageLabel(risk, absent) ?: return
-    val barred = attendanceIsBarred(risk)
+    val overEstimate = attendanceExceedsEstimate(risk)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val (icon, levelName) = when (risk.level) {
-        AttendanceLevel.Safe -> Icons.Rounded.CheckCircle to "Safe"
+        AttendanceLevel.Safe -> Icons.Rounded.CheckCircle to "On track"
         AttendanceLevel.Caution -> Icons.Rounded.Warning to "Caution"
         else -> Icons.Rounded.Error to "At risk"
     }
-    val fLimit = risk.fLimit ?: 0
+    val allowance = risk.maxSafe ?: 0
     // Spoken form: one sentence per fact, no middots and no repeated count line.
     val spoken = buildString {
-        append("Attendance $levelName. ")
-        when {
-            barred -> append("F, not eligible for exam")
-            risk.safeLeft == 0 -> append("No absences left, the next absence earns F")
-            else -> append(label)
-        }
-        append(". $absent of $fLimit absences used")
-        if (!barred && risk.safeLeft != 0) append(". F at $fLimit")
-        append(".")
+        append("Attendance estimate: $levelName. $label. ")
+        append("$absent of $allowance estimated absences used. ")
+        if (overEstimate) append("The estimate is exceeded. ")
+        append("Confirm current rules and eligibility with the university.")
     }
     // Slim single line: verdict on the left, compact count on the right.
     Row(
@@ -4653,10 +4711,10 @@ private fun AbsenceLimitsInfoDialog(onDismiss: () -> Unit) {
         title = { Text("About absence limits") },
         text = {
             Text(
-                "Absence limits are estimates. Each course needs ${AcademicPolicy.ATTENDANCE_MIN_PERCENT}% " +
-                    "attendance, so you can miss up to ${100 - AcademicPolicy.ATTENDANCE_MIN_PERCENT}% of its " +
-                    "planned sessions: its weekly classes over a $SEMESTER_WEEKS-week semester. The portal does " +
-                    "not publish these limits, so confirm with your department before relying on them."
+                "The 2025 undergraduate handbook describes a maximum of ${100 - AcademicPolicy.ATTENDANCE_MIN_PERCENT}% " +
+                    "absences. This app estimates the allowance from a $SEMESTER_WEEKS-week timetable; actual " +
+                    "sessions and current rules may differ. This is not an eligibility or grade decision. " +
+                    "Confirm your course requirements with the university."
             )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } }
@@ -4668,7 +4726,9 @@ private fun ExamScheduleCard(
     entry: ExamScheduleEntry,
     isNext: Boolean,
     today: LocalDate,
-    nowMinuteOfDay: Int?
+    nowMinuteOfDay: Int?,
+    showStatus: Boolean = true,
+    referenceOnly: Boolean = false
 ) {
     val date = parsePortalDate(entry.dayAndDate)
     val daysUntil = date?.let { ChronoUnit.DAYS.between(today, it) }
@@ -4678,17 +4738,17 @@ private fun ExamScheduleCard(
         ?: entry.time.trim()
     val durationText = interval?.let { formatExamDuration(it.durationMinutes) }.orEmpty()
     val phase = examPhase(entry, today, nowMinuteOfDay)
-    val inProgress = phase == ExamPhase.InProgress
-    val passed = phase == ExamPhase.Passed
+    val inProgress = showStatus && phase == ExamPhase.InProgress
+    val passed = showStatus && phase == ExamPhase.Passed
 
     Card(
         // Passed cards stay readable but stop competing with the live ones.
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (passed) 0.55f else 1f),
+            .alpha(if (passed) 0.55f else if (referenceOnly) 0.72f else 1f),
         shape = RoundedCornerShape(AppRadius.Large),
         colors = CardDefaults.cardColors(
-            containerColor = if (passed) {
+            containerColor = if (passed || referenceOnly) {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
             } else {
                 MaterialTheme.colorScheme.surface
@@ -4700,7 +4760,7 @@ private fun ExamScheduleCard(
             modifier = Modifier.padding(horizontal = AppSpacing.Md, vertical = AppSpacing.Sm),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (isNext || daysUntil != null) {
+            if (showStatus && (isNext || daysUntil != null)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
