@@ -14,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myiulms.data.CachedProfilePhoto
 import com.example.myiulms.data.ExamScheduleRepository
+import com.example.myiulms.data.ExamScheduleUpdate
 import com.example.myiulms.data.PortalRepository
 import com.example.myiulms.data.ProfilePhotoRepository
 import com.example.myiulms.data.ProfilePhotoUnavailableException
@@ -35,7 +36,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -207,6 +207,10 @@ class MainViewModel(
     var midtermResult by mutableStateOf<MidtermResult?>(null)
         private set
     var examSchedule by mutableStateOf<ExamSchedule?>(null)
+        private set
+    var examTemporarilyUnavailable by mutableStateOf(false)
+        private set
+    var examLastCheckedAt by mutableStateOf<Long?>(null)
         private set
     /** When [examSchedule] was fetched; with [examScheduleFromCache], drives its "last updated" note. */
     var examScheduleUpdatedAt by mutableStateOf<Long?>(null)
@@ -513,7 +517,8 @@ class MainViewModel(
                 }
             } catch (_: Exception) {
                 val name = when (screen) {
-                    0 -> "schedule"
+                    0 -> "weekly schedule"
+                    EXAM_SCHEDULE_SCREEN -> "exam schedule"
                     1 -> "attendance"
                     2 -> "result"
                     3 -> "transcript"
@@ -892,57 +897,73 @@ class MainViewModel(
     /** Internal signal: HTML was not a recognizable midterm result page. */
     private class UnrecognizedMidtermPageException : Exception()
 
-    fun loadSchedules(showRefreshFeedback: Boolean = false) = launchScreenTask(0, showRefreshFeedback) {
-        try {
-            coroutineScope {
-                // A broken exam response must not cancel the weekly fetch: hold
-                // the failure and rethrow once the exam fetch has finished.
-                var examFailure: Exception? = null
-                val examJob = launch {
-                    try {
-                        examRepo.examScheduleUpdates(loggedInUser).collect { update ->
+    fun loadSchedules(showRefreshFeedback: Boolean = false) {
+        loadExamSchedule(showRefreshFeedback)
+        launchScreenTask(0, showRefreshFeedback) {
+            try {
+                weeklyRepo.weeklyScheduleUpdates(loggedInUser).collect { update ->
+                    if (update.fromCache && weeklySchedule != null) return@collect
+                    weeklySchedule = update.value
+                    weeklyScheduleUpdatedAt = update.fetchedAt
+                    weeklyScheduleFromCache = update.fromCache
+                }
+            } catch (e: EvaluationRequiredException) {
+                clearWeeklySchedule()
+                clearExamSchedule()
+                throw e
+            }
+            schedulesSynced = true
+            NextClassWidgetSession.onDataChanged(getApplication())
+        }
+    }
+
+    private fun loadExamSchedule(showRefreshFeedback: Boolean = false) =
+        launchScreenTask(EXAM_SCHEDULE_SCREEN, showRefreshFeedback) {
+            try {
+                examRepo.examScheduleUpdates(loggedInUser).collect { result ->
+                    when (result) {
+                        is ExamScheduleUpdate.Schedule -> {
+                            val update = result.value
                             // Same rule as the weekly copy: the saved exam schedule
                             // only fills an empty screen, never replaces a live one.
                             if (update.fromCache && examSchedule != null) return@collect
                             examSchedule = update.value
                             examScheduleUpdatedAt = update.fetchedAt
                             examScheduleFromCache = update.fromCache
-                            if (!update.fromCache) NextClassWidgetSession.markExamRefresh(getApplication(), failed = false)
+                            if (!update.fromCache) {
+                                examTemporarilyUnavailable = false
+                                NextClassWidgetSession.markExamRefresh(getApplication(), failed = false)
+                            }
                             NextClassWidgetSession.setExamSnapshot(ExamScheduleSnapshot(update.value.entries, update.fetchedAt, NextClassWidgetSession.examCacheReliable(getApplication())))
                             if (!update.fromCache) NextClassWidgetSession.onDataChanged(getApplication())
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        NextClassWidgetSession.markExamRefresh(getApplication(), failed = true)
-                        NextClassWidgetSession.setExamSnapshot(
-                            ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L, reliable = false)
-                        )
-                        NextClassWidgetSession.onDataChanged(getApplication())
-                        examFailure = e
+                        ExamScheduleUpdate.TemporarilyUnavailable -> {
+                            examTemporarilyUnavailable = true
+                            examLastCheckedAt = System.currentTimeMillis()
+                            NextClassWidgetSession.markExamRefresh(getApplication(), failed = true)
+                            NextClassWidgetSession.setExamSnapshot(
+                                ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L, reliable = false)
+                            )
+                            NextClassWidgetSession.onDataChanged(getApplication())
+                        }
                     }
                 }
-                weeklyRepo.weeklyScheduleUpdates(loggedInUser).collect { update ->
-                    // The saved copy only fills an empty screen; it never replaces
-                    // data already on it.
-                    if (update.fromCache && weeklySchedule != null) return@collect
-                    weeklySchedule = update.value
-                    weeklyScheduleUpdatedAt = update.fetchedAt
-                    weeklyScheduleFromCache = update.fromCache
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is EvaluationRequiredException) {
+                    clearWeeklySchedule()
+                    clearExamSchedule()
                 }
-                examJob.join()
-                examFailure?.let { throw it }
+                examTemporarilyUnavailable = false
+                NextClassWidgetSession.markExamRefresh(getApplication(), failed = true)
+                NextClassWidgetSession.setExamSnapshot(
+                    ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L, reliable = false)
+                )
+                NextClassWidgetSession.onDataChanged(getApplication())
+                throw e
             }
-        } catch (e: EvaluationRequiredException) {
-            // The gate card only shows on an empty screen; saved data must never
-            // hide it. Disk caches stay: they are valid after the evaluation.
-            clearWeeklySchedule()
-            clearExamSchedule()
-            throw e
         }
-        schedulesSynced = true
-        NextClassWidgetSession.onDataChanged(getApplication())
-    }
 
     private fun clearWeeklySchedule() {
         weeklySchedule = null
@@ -951,6 +972,8 @@ class MainViewModel(
     }
 
     private fun clearExamSchedule() {
+        examTemporarilyUnavailable = false
+        examLastCheckedAt = null
         NextClassWidgetSession.setExamSnapshot(null)
         examSchedule = null
         examScheduleUpdatedAt = null
@@ -1090,6 +1113,7 @@ class MainViewModel(
             3 -> loadTranscript(showRefreshFeedback)
             4 -> loadVouchers(showRefreshFeedback)
             MIDTERM_SCREEN -> loadMidtermResult(force = true, showRefreshFeedback = showRefreshFeedback)
+            EXAM_SCHEDULE_SCREEN -> loadExamSchedule(showRefreshFeedback)
         }
     }
 
@@ -1341,6 +1365,10 @@ const val OFFLINE_MESSAGE = "Couldn't reach IULMS. Pull down to try again."
 
 /** Screen-load index for the midterm sub-view, separate from the Semester result index `2`. */
 const val MIDTERM_SCREEN = 5
+const val EXAM_SCHEDULE_SCREEN = 6
+
+internal fun scheduleScreenIndex(examSelected: Boolean): Int =
+    if (examSelected) EXAM_SCHEDULE_SCREEN else 0
 
 // ---------------- Expired-session recovery (pure, unit-tested) ----------------
 // A load the portal answers logged-out may re-sign in silently, but only from a

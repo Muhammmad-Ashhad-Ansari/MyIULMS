@@ -33,7 +33,7 @@ internal fun examWidgetSummary(snapshot: ExamScheduleSnapshot?, nowMillis: Long)
     val status = examScheduleStatus(snapshot, nowMillis)
     if (status == ExamScheduleStatus.Unavailable) return WidgetSummary("Schedule unavailable", "Open Exam Schedule to check", "UNAVAILABLE")
     if (status == ExamScheduleStatus.Completed) return WidgetSummary("Schedule completed", when {
-        snapshot?.reliable == false -> "Previous schedule · refresh failed"
+        snapshot?.reliable == false -> "Previous schedule · latest unavailable"
         snapshot != null && nowMillis - snapshot.fetchedAtMillis >= EXAM_STATUS_MAX_AGE_MILLIS -> "Previous schedule · refresh to check"
         else -> "Exams in this schedule have ended"
     }, "COMPLETED")

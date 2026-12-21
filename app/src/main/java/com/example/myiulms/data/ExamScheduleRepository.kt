@@ -88,6 +88,9 @@ enum class ExamScheduleFetch {
     /** The exam-schedule page, but with no rows: the portal has withdrawn it. */
     ConfirmedEmpty,
 
+    /** The portal explicitly says this portion is temporarily unavailable. */
+    TemporarilyUnavailable,
+
     /** Not enough evidence either way: keep the saved copy untouched. */
     Inconclusive
 }
@@ -101,6 +104,11 @@ enum class ExamScheduleFetch {
  */
 fun classifyExamSchedulePage(html: String, parsed: ExamSchedule): ExamScheduleFetch {
     val doc = Jsoup.parse(html)
+    if (doc.body()?.text()?.contains(
+            "This portion of the website is not available at the moment.",
+            ignoreCase = true
+        ) == true
+    ) return ExamScheduleFetch.TemporarilyUnavailable
     val heading = doc.select(".label-head-text").text()
     if (!heading.contains("exam", ignoreCase = true)) return ExamScheduleFetch.Inconclusive
     val dates = doc.select("td.dateStyle").size
@@ -111,6 +119,21 @@ fun classifyExamSchedulePage(html: String, parsed: ExamSchedule): ExamScheduleFe
     } else {
         ExamScheduleFetch.Published
     }
+}
+
+sealed interface ExamScheduleUpdate {
+    data class Schedule(val value: Timestamped<ExamSchedule>) : ExamScheduleUpdate
+    data object TemporarilyUnavailable : ExamScheduleUpdate
+}
+
+internal fun examScheduleFlow(
+    cached: suspend () -> Timestamped<ExamSchedule>?,
+    refresh: suspend () -> ExamSchedule?
+): Flow<ExamScheduleUpdate> = flow {
+    cached()?.let { emit(ExamScheduleUpdate.Schedule(it)) }
+    val schedule = refresh()
+    emit(if (schedule == null) ExamScheduleUpdate.TemporarilyUnavailable else
+        ExamScheduleUpdate.Schedule(Timestamped(schedule, System.currentTimeMillis(), fromCache = false)))
 }
 
 /**
@@ -181,21 +204,22 @@ class ExamScheduleRepository(
      * then fetches and emits the portal copy. A failure is thrown after the
      * cached emission, so the caller keeps what is already on screen.
      */
-    fun examScheduleUpdates(username: String?): Flow<Timestamped<ExamSchedule>> = flow {
-        if (username != null) {
-            cachedExamScheduleFor(username)?.let {
-                emit(Timestamped(it.payload.toModel(), it.fetchedAt, fromCache = true))
+    fun examScheduleUpdates(username: String?): Flow<ExamScheduleUpdate> = examScheduleFlow(
+        cached = {
+            username?.let { cachedExamScheduleFor(it) }?.let {
+                Timestamped(it.payload.toModel(), it.fetchedAt, fromCache = true)
             }
-        }
-        emit(Timestamped(refreshExamSchedule(), System.currentTimeMillis(), fromCache = false))
-    }.flowOn(Dispatchers.IO)
+        },
+        refresh = { refreshExamSchedule() }
+    ).flowOn(Dispatchers.IO)
 
     /**
      * Fetches and classifies the portal page. Published rows are saved for the
-     * active owner; a positively identified empty page deletes the saved copy;
-     * anything inconclusive throws and leaves the cache untouched.
+     * active owner; a positively identified empty page deletes the saved copy.
+     * The temporary notice returns null and preserves the cache; an inconclusive
+     * response throws and also leaves it untouched.
      */
-    suspend fun refreshExamSchedule(): ExamSchedule = withContext(Dispatchers.IO) {
+    suspend fun refreshExamSchedule(): ExamSchedule? = withContext(Dispatchers.IO) {
         val owner = activeOwnerHash
         val html = client.getHtml(EXAM_SCHEDULE_PATH)
         // A block/hold page must not be classified as a withdrawn exam schedule
@@ -226,6 +250,7 @@ class ExamScheduleRepository(
                 // the next account's saved copy.
                 if (activeOwnerHash == owner) cache.delete(EXAM_SCHEDULE)
             }
+            ExamScheduleFetch.TemporarilyUnavailable -> return@withContext null
             ExamScheduleFetch.Inconclusive ->
                 throw IOException("Unexpected exam schedule page")
         }

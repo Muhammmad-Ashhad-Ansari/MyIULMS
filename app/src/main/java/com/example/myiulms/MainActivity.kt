@@ -194,6 +194,8 @@ import com.example.myiulms.ui.policy.PolicyOverflowItem
 import com.example.myiulms.ui.widget.EXTRA_OPEN_TAB
 import com.example.myiulms.ui.widget.EXTRA_OPEN_EXAM_SCHEDULE
 import com.example.myiulms.ui.unavailableExamPresentation
+import com.example.myiulms.ui.showExamUnavailableCard
+import com.example.myiulms.ui.dashboard.formatLastUpdated
 import com.example.myiulms.ui.policy.rememberAcademicPolicyState
 import com.example.myiulms.ui.calendar.AcademicCalendarHost
 import com.example.myiulms.ui.calendar.AcademicCalendarOverflowItem
@@ -426,12 +428,27 @@ private fun HomeScreen(
     // target whichever Result sub-tab is visible (Semester = index 2, Midterm = 5).
     var resultSubTab by rememberSaveable { mutableIntStateOf(RESULT_SUB_SEMESTER) }
     var scheduleSubTab by rememberSaveable { mutableIntStateOf(0) }
+    val homeLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(settledPage, scheduleSubTab, vm.examTemporarilyUnavailable, vm.loggedIn, homeLifecycle) {
+        if (settledPage == SCHEDULE_PAGE && scheduleSubTab == 1 && vm.examTemporarilyUnavailable && vm.loggedIn) {
+            homeLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(5 * 60_000L)
+                    vm.refresh(EXAM_SCHEDULE_SCREEN, showRefreshFeedback = false)
+                }
+            }
+        }
+    }
     val midtermActive = settledPage == RESULTS_PAGE && resultSubTab == RESULT_SUB_MIDTERM
-    val activeRefreshIndex = if (midtermActive) MIDTERM_SCREEN else settledPage
+    val activeRefreshIndex = when {
+        midtermActive -> MIDTERM_SCREEN
+        settledPage == SCHEDULE_PAGE -> scheduleScreenIndex(scheduleSubTab == 1)
+        else -> settledPage
+    }
     val screenState = vm.screenStateFor(activeRefreshIndex)
     val hasData = when (settledPage) {
         // Either half counts: a saved weekly schedule is real data on screen.
-        0 -> vm.examSchedule != null || vm.weeklySchedule != null
+        0 -> if (scheduleSubTab == 1) vm.examSchedule != null else vm.weeklySchedule != null
         1 -> vm.attendance != null
         2 -> if (midtermActive) vm.midtermResult != null else vm.examResult != null
         3 -> vm.transcript != null
@@ -443,8 +460,8 @@ private fun HomeScreen(
     // One refresh indicator per screen index (0-4 plus midterm index 5), shown
     // only for a refresh the student asked for (a pull, or the toolbar button).
     // Background syncs stay quiet; each flag clears when that screen stops loading.
-    val manualPulls = remember { List(MIDTERM_SCREEN + 1) { ManualPull() } }
-    for (page in 0..MIDTERM_SCREEN) {
+    val manualPulls = remember { List(EXAM_SCHEDULE_SCREEN + 1) { ManualPull() } }
+    for (page in 0..EXAM_SCHEDULE_SCREEN) {
         val loading = vm.screenStateFor(page).loading
         LaunchedEffect(page, loading) {
             if (!loading) manualPulls[page].pulled = false
@@ -573,7 +590,7 @@ private fun HomeScreen(
             0 -> {
                 val state = vm.screenStateFor(SCHEDULE_PAGE)
                 if (state.portalNotice == null &&
-                    (!vm.schedulesSynced || vm.examSchedule == null || vm.weeklySchedule == null)
+                    (!vm.schedulesSynced || vm.weeklySchedule == null)
                 ) {
                     vm.loadSchedules()
                 }
@@ -745,6 +762,9 @@ private fun HomeScreen(
                         null,
                         null,
                         vm.screenStateFor(SCHEDULE_PAGE),
+                        vm.screenStateFor(EXAM_SCHEDULE_SCREEN),
+                        vm.examTemporarilyUnavailable,
+                        vm.examLastCheckedAt,
                         onRetry = {},
                         onPullRefresh = {},
                         manualPull = remember { ManualPull() },
@@ -795,14 +815,17 @@ private fun HomeScreen(
                                     scheduleFreshnessNote(
                                         fetchedAtMillis = vm.examScheduleUpdatedAt,
                                         fromCache = vm.examScheduleFromCache,
-                                        syncing = pageState.loading,
+                                        syncing = vm.screenStateFor(EXAM_SCHEDULE_SCREEN).loading,
                                         nowMillis = System.currentTimeMillis()
                                     ),
                                     pageState,
+                                    vm.screenStateFor(EXAM_SCHEDULE_SCREEN),
+                                    vm.examTemporarilyUnavailable,
+                                    vm.examLastCheckedAt,
                                     modifier = Modifier.fillMaxSize(),
-                                    onRetry = { vm.refresh(page) },
-                                    onPullRefresh = { vm.refresh(page, showRefreshFeedback = false) },
-                                    manualPull = manualPulls[page],
+                                    onRetry = { vm.refresh(scheduleScreenIndex(scheduleSubTab == 1)) },
+                                    onPullRefresh = { vm.refresh(scheduleScreenIndex(scheduleSubTab == 1), showRefreshFeedback = false) },
+                                    manualPull = manualPulls[scheduleScreenIndex(scheduleSubTab == 1)],
                                     snackbarHostState = snackbarHostState,
                                     studentName = vm.studentName,
                                     rememberMe = vm.rememberMe,
@@ -2626,6 +2649,9 @@ private fun SchedulesScreen(
     freshnessNote: String?,
     examFreshnessNote: String?,
     screenState: ScreenLoadState,
+    examScreenState: ScreenLoadState,
+    examTemporarilyUnavailable: Boolean,
+    examLastCheckedAt: Long?,
     onRetry: () -> Unit,
     onPullRefresh: () -> Unit,
     manualPull: ManualPull,
@@ -2689,17 +2715,27 @@ private fun SchedulesScreen(
                 }
             } else {
                 subTabStateHolder.SaveableStateProvider("exam") {
+                    val examSnapshot by NextClassWidgetSession.examSnapshot().collectAsState()
+                    val showUnavailable = showExamUnavailableCard(
+                        examTemporarilyUnavailable,
+                        examSchedule != null,
+                        examScheduleStatus(examSnapshot, System.currentTimeMillis()),
+                        examScreenState
+                    )
                     Column {
                         // No day chips here, so the line sits under the sub-tab row.
-                        FreshnessLine(examFreshnessNote)
+                        if (!showUnavailable) FreshnessLine(examFreshnessNote)
                         ExamScheduleContent(
                             examSchedule,
-                            screenState,
+                            examScreenState,
                             onRetry,
                             onPullRefresh,
                             manualPull,
                             studentName,
-                            examFromCache
+                            examFromCache,
+                            examTemporarilyUnavailable,
+                            showUnavailable,
+                            examLastCheckedAt
                         )
                     }
                 }
@@ -2716,10 +2752,19 @@ private fun ExamScheduleContent(
     onPullRefresh: () -> Unit,
     manualPull: ManualPull,
     studentName: String?,
-    examFromCache: Boolean
+    examFromCache: Boolean,
+    examTemporarilyUnavailable: Boolean,
+    showUnavailable: Boolean,
+    lastCheckedAt: Long?
 ) {
     if (schedule == null) {
-        LoadStateContent("Loading exam schedule…", screenState, onRetry)
+        if (showUnavailable) {
+            Box(Modifier.padding(horizontal = ListGutter, vertical = AppSpacing.Md)) {
+                ExamUnavailableCard(lastCheckedAt)
+            }
+        } else {
+            LoadStateContent("Loading exam schedule…", screenState, onRetry)
+        }
         return
     }
 
@@ -2745,6 +2790,7 @@ private fun ExamScheduleContent(
     val today = java.time.Instant.ofEpochMilli(examNow).atZone(CampusZone).toLocalDate()
     val nowMinute = minuteOfDay(examNow)
     val status = examScheduleStatus(snapshot, examNow)
+    var previousExpanded by rememberSaveable(showUnavailable) { mutableStateOf(false) }
     val unavailable = unavailableExamPresentation(snapshot, examFromCache, screenState.loading, examNow)
     // Passed exams drop below the live/upcoming ones; the UI dims them and
     // labels the break so the reorder never looks like lost data.
@@ -2776,6 +2822,16 @@ private fun ExamScheduleContent(
             ),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.Sm)
         ) {
+            if (showUnavailable) {
+                item { ExamUnavailableCard(lastCheckedAt) }
+                item {
+                    OutlinedButton(onClick = { previousExpanded = !previousExpanded }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (previousExpanded) "Hide previous schedule" else "View previous schedule · Completed", modifier = Modifier.weight(1f))
+                        Icon(if (previousExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+                    }
+                }
+            }
+            if (!showUnavailable || previousExpanded) {
             item {
                 ScreenHeading(
                     title = "Exam schedule",
@@ -2811,13 +2867,25 @@ private fun ExamScheduleContent(
             if (status != ExamScheduleStatus.Completed) {
                 item {
                     Text(
-                        text = if (status is ExamScheduleStatus.Upcoming) "Upcoming" else unavailable.message,
+                        text = when {
+                            status is ExamScheduleStatus.Upcoming -> "Upcoming"
+                            examTemporarilyUnavailable -> "Current schedule unavailable"
+                            else -> unavailable.message
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
-            if (status != ExamScheduleStatus.Unavailable && snapshot?.reliable == false) {
+            if (examTemporarilyUnavailable && !showUnavailable) {
+                item {
+                    Text(
+                        "The portal has not made the current exam schedule available yet. Previous schedule shown for reference.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else if (!showUnavailable && status != ExamScheduleStatus.Unavailable && snapshot?.reliable == false) {
                 item {
                     Text(
                         "Latest refresh failed · showing the previous schedule",
@@ -2825,7 +2893,7 @@ private fun ExamScheduleContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else if (status == ExamScheduleStatus.Completed && snapshot != null &&
+            } else if (!showUnavailable && status == ExamScheduleStatus.Completed && snapshot != null &&
                 examNow - snapshot!!.fetchedAtMillis >= EXAM_STATUS_MAX_AGE_MILLIS) {
                 item {
                     Text(
@@ -2901,6 +2969,34 @@ private fun ExamScheduleContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExamUnavailableCard(lastCheckedAt: Long?) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AppRadius.Large),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.EventAvailable, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(12.dp))
+            Text("No current exam schedule", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "The university portal hasn't published the upcoming exam schedule yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            if (lastCheckedAt != null) {
+                Spacer(Modifier.height(10.dp))
+                Text("Last checked ${formatLastUpdated(lastCheckedAt, System.currentTimeMillis())}",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

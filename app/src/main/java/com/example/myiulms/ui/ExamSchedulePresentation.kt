@@ -2,11 +2,22 @@ package com.example.myiulms.ui
 
 import com.example.myiulms.EXAM_STATUS_MAX_AGE_MILLIS
 import com.example.myiulms.ExamScheduleSnapshot
+import com.example.myiulms.ExamScheduleStatus
+import com.example.myiulms.ScreenLoadState
 import com.example.myiulms.data.isExamScheduleExpired
 import com.example.myiulms.ui.dashboard.CampusZone
 import java.time.Instant
 
 internal data class UnavailableExamPresentation(val message: String, val referenceOnly: Boolean)
+
+/** Only an explicit portal notice with no schedule or a completed schedule gets the collapsed view. */
+internal fun showExamUnavailableCard(
+    portalUnavailable: Boolean,
+    hasSchedule: Boolean,
+    status: ExamScheduleStatus,
+    state: ScreenLoadState
+): Boolean = portalUnavailable && state.error == null && !state.portalActionRequired &&
+    state.portalNotice == null && (!hasSchedule || status == ExamScheduleStatus.Completed)
 
 /** Describes the evidence available without changing the shared exam status. */
 internal fun unavailableExamPresentation(

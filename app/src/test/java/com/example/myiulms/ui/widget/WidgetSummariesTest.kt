@@ -69,7 +69,7 @@ class WidgetSummariesTest {
         val snapshot = ExamScheduleSnapshot(listOf(entry), now, reliable = false)
         val summary = examWidgetSummary(snapshot, now)
         assertEquals("Schedule completed", summary.title)
-        assertTrue(summary.subtitle.contains("refresh failed"))
+        assertTrue(summary.subtitle.contains("latest unavailable"))
         val saved = examWidgetSummary(snapshot.copy(fetchedAtMillis = now - 2 * 24 * 60 * 60 * 1000L, reliable = true), now)
         assertEquals("Schedule completed", saved.title)
         assertTrue(saved.subtitle.contains("Previous schedule"))
