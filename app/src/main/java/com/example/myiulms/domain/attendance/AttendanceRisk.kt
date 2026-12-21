@@ -100,14 +100,14 @@ fun attendanceExceedsEstimate(risk: AttendanceRisk): Boolean =
     risk.level == AttendanceLevel.Danger && (risk.safeLeft ?: 0) < 0
 
 /**
- * Headline for the course card; the allowance is always explicitly an estimate.
+ * Headline for the course card; the underlying allowance remains an estimate.
  */
 fun attendanceRiskLabel(risk: AttendanceRisk): String? {
     val left = risk.safeLeft ?: return null
     return when (risk.level) {
-        AttendanceLevel.Safe, AttendanceLevel.Caution -> "Est. $left absences left"
+        AttendanceLevel.Safe, AttendanceLevel.Caution -> "$left absences left"
         AttendanceLevel.Danger -> when {
-            left == 1 -> "Est. 1 absence left"
+            left == 1 -> "1 absence left"
             left == 0 -> "Estimated limit reached"
             else -> "Over estimated limit"
         }
