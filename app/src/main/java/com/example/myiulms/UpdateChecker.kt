@@ -6,13 +6,16 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 internal data class LatestAppRelease(
     val version: String,
     val releaseUrl: String,
     // Release ka markdown body — usi response se jo pehle se aata hai (koi extra
     // request nahi; shared-IP rate limit ke liye zaroori, AI_HANDOFF §8).
-    val notes: String = ""
+    val notes: String = "",
+    val apkSizeBytes: Long? = null
 )
 
 internal sealed interface UpdateCheckState {
@@ -22,11 +25,45 @@ internal sealed interface UpdateCheckState {
     data class Failed(val message: String) : UpdateCheckState
 }
 
+internal class UpdateHttpException(message: String, val retryAtMillis: Long? = null) : IOException(message)
+
+internal fun rateLimitRetryAt(code: Int, remaining: String?, retryAfter: String?, reset: String?, now: Long): Long? {
+    if (code != 429 && !(code == 403 && (remaining == "0" || retryAfter != null))) return null
+    val seconds = retryAfter?.trim()?.toLongOrNull()?.takeIf { it > 0 && it <= 604800 }
+    val date = if (seconds == null && retryAfter != null) runCatching {
+        ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+    }.getOrNull() else null
+    val resetMillis = reset?.toLongOrNull()?.takeIf { it in 1..(Long.MAX_VALUE / 1000) }?.times(1000)
+    return (listOfNotNull(seconds?.let { now + it * 1000 }, date, resetMillis)
+        .filter { it > now }.maxOrNull() ?: (now + 60 * 60 * 1000L))
+        .coerceAtMost(now + 7L * 24 * 60 * 60 * 1000)
+}
+
+internal fun parseRelease(body: String): LatestAppRelease {
+    val release = try { JSONObject(body) } catch (parse: JSONException) {
+        throw IOException("GitHub returned an unreadable response.", parse)
+    }
+    val version = release.optString("tag_name", "").trim()
+    val url = release.optString("html_url", "").trim()
+    if (parseVersion(version) == null || !url.startsWith("https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS/releases/"))
+        throw IOException("GitHub returned invalid release details.")
+    val assets = release.optJSONArray("assets")
+    val expectedName = "MyIULMS-${displayVersion(version)}.apk"
+    val matching = (0 until (assets?.length() ?: 0)).mapNotNull { assets?.optJSONObject(it) }
+        .filter { it.optString("name") == expectedName && it.optString("state") == "uploaded" }
+    val rawSize = matching.singleOrNull()?.opt("size")
+    val size = when (rawSize) {
+        is Int -> rawSize.toLong()
+        is Long -> rawSize
+        else -> null
+    }?.takeIf { it > 0 }
+    val notes = if (release.isNull("body")) "" else release.optString("body", "").trim()
+    return LatestAppRelease(version, url, notes, size)
+}
+
 private object GitHubReleaseClient {
     private const val RELEASE_URL =
         "https://api.github.com/repos/Muhammmad-Ashhad-Ansari/MyIULMS/releases/latest"
-    private const val PUBLIC_RELEASE_PREFIX =
-        "https://github.com/Muhammmad-Ashhad-Ansari/MyIULMS/releases/"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -44,32 +81,20 @@ private object GitHubReleaseClient {
             .build()
 
         client.newCall(request).execute().use { response ->
-            when (response.code) {
-                // GitHub's unauthenticated REST quota is 60 requests/hour per IP;
-                // shared campus/ISP NATs exhaust it quickly.
-                403 -> throw IOException("GitHub rate limit reached (60/hr). Try again later.")
-                404 -> throw IOException("No releases found for this repository.")
-            }
+            val errorBody = if (!response.isSuccessful) response.body?.string().orEmpty() else ""
+            val secondaryLimit = response.code == 403 && errorBody.contains("secondary rate limit", ignoreCase = true)
+            val retryAt = rateLimitRetryAt(if (secondaryLimit) 429 else response.code, response.header("X-RateLimit-Remaining"),
+                response.header("Retry-After"), response.header("X-RateLimit-Reset"), System.currentTimeMillis())
+            if (retryAt != null) throw UpdateHttpException("GitHub's update-check limit was reached. Please try again later.", retryAt)
+            if (response.code == 403) throw UpdateHttpException("GitHub denied the update request (HTTP 403).")
+            if (response.code == 404) throw UpdateHttpException("No releases found for this repository.")
             if (!response.isSuccessful) {
                 throw IOException("GitHub returned HTTP ${response.code}")
             }
 
             val body = response.body?.string()
                 ?: throw IOException("GitHub returned an empty response")
-            val release = try {
-                JSONObject(body)
-            } catch (parse: JSONException) {
-                throw IOException("GitHub returned an unreadable response.", parse)
-            }
-            val version = release.optString("tag_name").trim()
-            val releaseUrl = release.optString("html_url").trim()
-            val notes = release.optString("body").trim()
-
-            if (version.isBlank() || !releaseUrl.startsWith(PUBLIC_RELEASE_PREFIX)) {
-                throw IOException("GitHub returned invalid release details")
-            }
-
-            return LatestAppRelease(version = version, releaseUrl = releaseUrl, notes = notes)
+            return parseRelease(body)
         }
     }
 }
@@ -77,8 +102,8 @@ private object GitHubReleaseClient {
 internal fun fetchLatestAppRelease(): LatestAppRelease = GitHubReleaseClient.fetchLatest()
 
 internal fun isVersionNewer(latest: String, current: String): Boolean {
-    val latestParts = versionParts(latest)
-    val currentParts = versionParts(current)
+    val latestParts = parseVersion(latest) ?: throw IOException("GitHub returned an unsupported release version.")
+    val currentParts = parseVersion(current) ?: throw IOException("The installed app version could not be compared.")
     val size = maxOf(latestParts.size, currentParts.size)
 
     for (index in 0 until size) {
@@ -89,12 +114,14 @@ internal fun isVersionNewer(latest: String, current: String): Boolean {
     return false
 }
 
-private fun versionParts(version: String): List<Int> = version
-    .trim()
-    .removePrefix("v")
-    .removePrefix("V")
-    .split('.')
-    .map { part -> part.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+internal fun parseVersion(version: String): List<Int>? {
+    val raw = version.trim()
+    val text = if (raw.startsWith("v") || raw.startsWith("V")) raw.drop(1) else raw
+    if (!text.matches(Regex("[0-9]+(?:\\.[0-9]+)*"))) return null
+    return text.split('.').map { it.toIntOrNull() ?: return null }
+}
+
+internal fun formatApkSize(bytes: Long): String = String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0)
 
 // ---------------- Release notes preview (pure, unit-tested) ----------------
 

@@ -78,6 +78,10 @@ internal fun UpdateAvailableDialog(
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.Md)
                 ) {
                     ReleaseNotesList(preview = preview)
+                    latest.apkSizeBytes?.let { size ->
+                        Text("APK size: ${formatApkSize(size)}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Button(
                         onClick = onUpdate,
                         shape = RoundedCornerShape(AppRadius.Medium),

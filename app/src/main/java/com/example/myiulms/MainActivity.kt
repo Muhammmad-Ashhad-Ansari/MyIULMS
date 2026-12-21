@@ -378,6 +378,7 @@ fun App(
         UpdateCheckDialog(
             state = state,
             onDismiss = vm::dismissUpdateCheck,
+            onLater = vm::postponeUpdateCheck,
             onRetry = vm::checkForUpdates,
             onOpenRelease = { releaseUrl ->
                 vm.dismissUpdateCheck()
@@ -1743,6 +1744,7 @@ private fun ReminderTimeMenu(expanded: Boolean, onDismiss: () -> Unit) {
 private fun UpdateCheckDialog(
     state: UpdateCheckState,
     onDismiss: () -> Unit,
+    onLater: () -> Unit,
     onRetry: () -> Unit,
     onOpenRelease: (String) -> Unit
 ) {
@@ -1753,7 +1755,7 @@ private fun UpdateCheckDialog(
             currentVersion = state.currentVersion,
             latest = state.latest,
             onUpdate = { onOpenRelease(state.latest.releaseUrl) },
-            onLater = onDismiss
+            onLater = onLater
         )
         return
     }

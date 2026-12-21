@@ -111,10 +111,8 @@ class MainViewModel(
     private val sharedPreferences: SharedPreferences
         get() = getApplication<Application>().getSharedPreferences("myilms_update_check", Context.MODE_PRIVATE)
 
-    // 6-hour persistent cooldown for AUTOMATIC checks only.
-    private val AUTOMATIC_CHECK_COOLDOWN_MS = 6L * 60 * 60 * 1000
-    private val KEY_LAST_AUTOMATIC_CHECK = "last_automatic_check_ms"
-    private var automaticCheckClaimedInWindow = false
+    private var updateCheckManual = false
+    private var updateRetryJob: Job? = null
 
     /**
      * Sheet kitni baar KHUD khul sakti hai. Network jo har retry par phir
@@ -240,30 +238,56 @@ class MainViewModel(
     var voucherActionError by mutableStateOf<String?>(null)
         private set
 
-    fun checkForUpdates() = runUpdateCheck(reportFailure = true)
+    fun checkForUpdates() = runUpdateCheck(manual = true)
 
-    private fun runUpdateCheck(reportFailure: Boolean) {
-        if (updateCheckState == UpdateCheckState.Checking) return
-
-        updateCheckState = UpdateCheckState.Checking
+    private fun runUpdateCheck(manual: Boolean) {
+        val now = System.currentTimeMillis()
+        if (updateCheckJob?.isActive == true) {
+            if (manual) {
+                updateCheckManual = true
+                updateCheckState = UpdateCheckState.Checking
+            }
+            return
+        }
+        val rateLimitUntil = sharedPreferences.getLong("rate_limit_until", 0L)
+        if (rateLimitUntil > now && rateLimitUntil - now <= 7L * 24 * 60 * 60 * 1000) {
+            if (manual) updateCheckState = UpdateCheckState.Failed("GitHub's update-check limit was reached. Please try again later.")
+            return
+        }
+        updateCheckManual = manual
+        if (manual) updateCheckState = UpdateCheckState.Checking
         updateCheckJob = viewModelScope.launch {
-            updateCheckState = try {
+            try {
                 val latest = withContext(Dispatchers.IO) { fetchLatestAppRelease() }
                 val currentVersion = installedVersionName()
-                if (isVersionNewer(latest.version, currentVersion)) {
-                    UpdateCheckState.Available(currentVersion, latest)
-                } else {
-                    UpdateCheckState.UpToDate(currentVersion)
+                isVersionNewer(latest.version, currentVersion) // Validate both versions before recording success.
+                val checkedAt = System.currentTimeMillis()
+                sharedPreferences.edit().putLong("last_success_ms", checkedAt)
+                    .putLong("retry_at_ms", 0L).putLong("rate_limit_until", 0L)
+                    .putInt("failure_count", 0).apply()
+                updateRetryJob?.cancel()
+                updateRetryJob = viewModelScope.launch {
+                    kotlinx.coroutines.delay(UPDATE_SUCCESS_INTERVAL)
+                    if (loggedIn) checkAutomaticUpdate()
                 }
+                val postponed = isUpdatePostponed(latest.version, sharedPreferences.getString("postponed_version", null),
+                    sharedPreferences.getLong("postponed_at_ms", 0L), checkedAt)
+                updateResultState(updateCheckManual, currentVersion, latest, postponed)?.let { updateCheckState = it }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                // Automatic checks fail silently so the user is never interrupted.
-                // Manual checks surface the real cause (rate limit, timeout, ...).
-                if (reportFailure) {
-                    UpdateCheckState.Failed(error.toUpdateCheckErrorMessage())
-                } else {
-                    null
+                val failedAt = System.currentTimeMillis()
+                val failures = (sharedPreferences.getInt("failure_count", 0) + 1).coerceAtMost(32)
+                val rateUntil = (error as? UpdateHttpException)?.retryAtMillis
+                // Spread retries across devices sharing a campus IP.
+                val retryAt = updateRetryAt(failedAt, failures, rateUntil) + kotlin.random.Random.nextLong(0, 90_001)
+                sharedPreferences.edit().putInt("failure_count", failures).putLong("retry_at_ms", retryAt)
+                    .putLong("rate_limit_until", rateUntil ?: 0L).apply()
+                if (updateCheckManual) updateCheckState = UpdateCheckState.Failed(error.toUpdateCheckErrorMessage())
+                updateRetryJob?.cancel()
+                updateRetryJob = viewModelScope.launch {
+                    kotlinx.coroutines.delay((retryAt - System.currentTimeMillis()).coerceAtLeast(1L))
+                    if (loggedIn) checkAutomaticUpdate()
                 }
             }
         }
@@ -275,26 +299,37 @@ class MainViewModel(
         updateCheckState = null
     }
 
-    fun checkAutomaticUpdate() {
-        // In-memory guard: stops repeated login-state changes / recomposition from
-        // issuing more than one automatic request within the same 6-hour window.
-        if (automaticCheckClaimedInWindow) return
+    fun postponeUpdateCheck() {
+        (updateCheckState as? UpdateCheckState.Available)?.let {
+            sharedPreferences.edit().putString("postponed_version", it.latest.version)
+                .putLong("postponed_at_ms", System.currentTimeMillis()).apply()
+        }
+        dismissUpdateCheck()
+    }
 
-        // Persistent 6-hour cooldown is checked BEFORE any network request.
+    fun checkAutomaticUpdate() {
+        // The old timestamp represented attempts, including failures. Retain
+        // only a short anti-burst window, never a six-hour success cooldown.
+        if (sharedPreferences.contains("last_automatic_check_ms")) {
+            val legacyRetry = legacyUpdateRetryAt(sharedPreferences.getLong("last_automatic_check_ms", 0L), System.currentTimeMillis())
+            sharedPreferences.edit().remove("last_automatic_check_ms").also { edit ->
+                if (legacyRetry != null && !sharedPreferences.contains("retry_at_ms")) edit.putLong("retry_at_ms", legacyRetry)
+            }.apply()
+        }
         val now = System.currentTimeMillis()
-        val lastCheck = sharedPreferences.getLong(KEY_LAST_AUTOMATIC_CHECK, 0L)
-        if (lastCheck > 0L && now - lastCheck < AUTOMATIC_CHECK_COOLDOWN_MS) {
-            automaticCheckClaimedInWindow = true
+        val lastSuccess = sharedPreferences.getLong("last_success_ms", 0L)
+        val retryAt = sharedPreferences.getLong("retry_at_ms", 0L)
+        if (!updateCheckDue(now, lastSuccess, retryAt)) {
+            val dueAt = if (retryAt > now && retryAt - now <= 8L * 24 * 60 * 60 * 1000) retryAt
+                else lastSuccess + UPDATE_SUCCESS_INTERVAL
+            updateRetryJob?.cancel()
+            updateRetryJob = viewModelScope.launch {
+                kotlinx.coroutines.delay((dueAt - System.currentTimeMillis()).coerceAtLeast(1L))
+                if (loggedIn) checkAutomaticUpdate()
+            }
             return
         }
-
-        // Cooldown expired: claim the window and persist the timestamp BEFORE the
-        // request, so an in-flight request (or process death) cannot cause a second
-        // automatic check on the next login.
-        automaticCheckClaimedInWindow = true
-        sharedPreferences.edit().putLong(KEY_LAST_AUTOMATIC_CHECK, now).commit()
-
-        runUpdateCheck(reportFailure = false)
+        runUpdateCheck(manual = false)
     }
 
     private fun installedVersionName(): String {
