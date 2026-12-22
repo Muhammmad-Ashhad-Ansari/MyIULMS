@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <img alt="Release v1.5.0" src="https://img.shields.io/badge/Release-v1.5.0-3fb950?style=for-the-badge">
+  <img alt="Release v1.5.1" src="https://img.shields.io/badge/Release-v1.5.1-3fb950?style=for-the-badge">
   <img alt="Target SDK 37" src="https://img.shields.io/badge/Target%20SDK-Android%2037-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="407 JVM tests" src="https://img.shields.io/badge/JVM%20Tests-407-3fb950?style=for-the-badge">
+  <img alt="425 JVM tests" src="https://img.shields.io/badge/JVM%20Tests-425-3fb950?style=for-the-badge">
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge">
 </p>
 
 <p align="center">Kotlin · Jetpack Compose · Material 3 · OkHttp · Jsoup</p>
 
 <p align="center">
-  <a href="../../releases/tag/v1.5.0"><strong>⬇ Download v1.5.0 APK</strong></a>
+  <a href="../../releases/tag/v1.5.1"><strong>⬇ Download v1.5.1 APK</strong></a>
   · <a href="../../issues">Report an issue</a>
 </p>
 
@@ -105,7 +105,7 @@ On macOS/Linux:
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Release builds are unsigned by default; use the established signing key for any distributed update and never commit keystores, credentials, APKs, or local signing configuration.
 
-At this revision, the JVM suite contains **43 suites and 407 tests**. It covers parser behavior, portal challenges and notices, schedules and reminders, encrypted cache ownership, midterm parsing, the public academic-calendar parser/cache, transcript analytics, evaluation logic, widget state, policy reference data, and presentation helpers. `lintDebug` is also part of the standard verification command.
+At this revision, the JVM suite contains **47 suites and 425 tests**. It covers parser behavior, portal challenges and notices, schedules and reminders, encrypted cache ownership, midterm parsing, the public academic-calendar parser/cache, transcript analytics, evaluation logic, widget state, policy reference data, and presentation helpers. `lintDebug` is also part of the standard verification command.
 
 ## Project map
 
