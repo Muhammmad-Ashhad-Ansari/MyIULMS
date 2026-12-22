@@ -8,7 +8,6 @@ import com.example.myiulms.IulmsSession
 import com.example.myiulms.domain.portal.PortalNoticeException
 import com.example.myiulms.domain.portal.detectPortalNotice
 import com.example.myiulms.parseExamSchedule
-import com.example.myiulms.ui.dashboard.parseScheduleInterval
 import com.example.myiulms.parsePortalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -115,13 +114,11 @@ fun classifyExamSchedulePage(html: String, parsed: ExamSchedule): ExamScheduleFe
     val dates = doc.select("td.dateStyle").size
     val details = doc.select("td.detailsStyle").size
     if (dates != details || dates != parsed.entries.size) return ExamScheduleFetch.Inconclusive
-    // A heading alone is not evidence that the portal intentionally withdrew a
-    // schedule. No verified empty-page contract is available, so preserve it.
-    if (parsed.entries.isEmpty() || parsed.entries.any {
-            parsePortalDate(it.dayAndDate) == null || parseScheduleInterval(it.time) == null || it.courseTitle.isBlank()
-        }
-    ) return ExamScheduleFetch.Inconclusive
-    return ExamScheduleFetch.Published
+    return if (parsed.entries.isEmpty()) {
+        ExamScheduleFetch.ConfirmedEmpty
+    } else {
+        ExamScheduleFetch.Published
+    }
 }
 
 sealed interface ExamScheduleUpdate {

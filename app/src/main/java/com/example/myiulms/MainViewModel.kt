@@ -24,11 +24,6 @@ import com.example.myiulms.data.toModel
 import com.example.myiulms.domain.portal.PortalNotice
 import com.example.myiulms.domain.portal.PortalNoticeException
 import com.example.myiulms.domain.portal.detectPortalNotice
-import com.example.myiulms.domain.portal.isAccountWideNotice
-import com.example.myiulms.domain.portal.requireAttendancePage
-import com.example.myiulms.domain.portal.requireSemesterResultPage
-import com.example.myiulms.domain.portal.requireVoucherPage
-import com.example.myiulms.domain.portal.UnrecognizedPortalPageException
 import com.example.myiulms.domain.result.MidtermParseOutcome
 import com.example.myiulms.domain.result.MidtermResult
 import com.example.myiulms.domain.result.parseMidtermResult
@@ -172,7 +167,6 @@ class MainViewModel(
      */
     var portalNotice by mutableStateOf<PortalNotice?>(null)
         private set
-    private var portalNoticeSource: Int? = null
     var loading by mutableStateOf(false)
         private set
     var errorMsg by mutableStateOf<String?>(null)
@@ -526,10 +520,7 @@ class MainViewModel(
                 }
                 val now = System.currentTimeMillis()
                 updateScreenState(screen) { screenStateSuccess() }
-                if (portalNoticeSource == screen) {
-                    portalNotice = null
-                    portalNoticeSource = null
-                }
+                portalNotice = null
                 automaticVerificationCycles = 0
                 if (showRefreshFeedback) lastUpdatedAt = now
             } catch (e: CancellationException) {
@@ -545,10 +536,7 @@ class MainViewModel(
                 // The portal answered with a block/hold notice instead of the
                 // expected page. Show its own message, never an empty state or
                 // raw parser text; leave existing cached data on screen.
-                if (isAccountWideNotice(e.notice)) {
-                    portalNotice = e.notice
-                    portalNoticeSource = screen
-                }
+                portalNotice = e.notice
                 updateScreenState(screen) { screenStateNotice(e.notice) }
             } catch (e: NotLoggedInException) {
                 val message = "Session expired. Please sign in again."
@@ -562,10 +550,6 @@ class MainViewModel(
                 // midterm marks published yet"; keep it a retryable error.
                 updateScreenState(screen) {
                     screenStateError("Couldn't read midterm results. The portal page was not recognized. Pull down to try again.")
-                }
-            } catch (_: UnrecognizedPortalPageException) {
-                updateScreenState(screen) {
-                    screenStateError("Couldn't read the portal page. Pull down to try again.")
                 }
             } catch (_: Exception) {
                 val name = when (screen) {
@@ -691,8 +675,7 @@ class MainViewModel(
                 examRepo.setActiveOwner(user, persist = remember)
                 photoRepo.setActiveOwner(user, persist = remember)
             }
-            portalNotice = homeNotice?.takeIf(::isAccountWideNotice)
-            portalNoticeSource = null
+            portalNotice = homeNotice
             loggedIn = true
             sessionEpoch++
             return SignInOutcome.SignedIn
@@ -920,7 +903,7 @@ class MainViewModel(
         examResult = withContext(Dispatchers.IO) {
             val html = client.getHtml("/sic/examresult.php")
             detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
-            parseExamResult(html).also { requireSemesterResultPage(html, it) }
+            parseExamResult(html)
         }
     }
 
@@ -1045,7 +1028,7 @@ class MainViewModel(
         attendance = withContext(Dispatchers.IO) {
             val html = client.getHtml("/sic/StudentAttendance.php")
             detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
-            parseAttendance(html).also { requireAttendancePage(html, it) }
+            parseAttendance(html)
         }
     }
 
@@ -1053,7 +1036,7 @@ class MainViewModel(
         vouchers = withContext(Dispatchers.IO) {
             val html = client.getHtml("/sic/Vouchers.php")
             detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
-            parseVouchers(html).also { requireVoucherPage(html, it) }
+            parseVouchers(html)
         }
     }
 
@@ -1121,10 +1104,7 @@ class MainViewModel(
             } catch (e: PortalNoticeException) {
                 // Print endpoint returned a notice page instead of the voucher.
                 // Show the portal's own message; keep the vouchers list usable.
-                if (isAccountWideNotice(e.notice)) {
-                    portalNotice = e.notice
-                    portalNoticeSource = 4
-                }
+                portalNotice = e.notice
                 updateScreenState(4) { screenStateNotice(e.notice) }
                 voucherActionError = null
             } catch (e: NotLoggedInException) {

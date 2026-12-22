@@ -40,8 +40,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.Transition
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -2795,7 +2793,6 @@ private fun ExamScheduleContent(
     val nowMinute = minuteOfDay(examNow)
     val status = examScheduleStatus(snapshot, examNow)
     var previousExpanded by rememberSaveable(showUnavailable) { mutableStateOf(false) }
-    val previousTransition = updateTransition(previousExpanded, label = "previousExamSchedule")
     val unavailable = unavailableExamPresentation(snapshot, examFromCache, screenState.loading, examNow)
     // Passed exams drop below the live/upcoming ones; the UI dims them and
     // labels the break so the reorder never looks like lost data.
@@ -2836,9 +2833,8 @@ private fun ExamScheduleContent(
                     }
                 }
             }
-            if (!showUnavailable || previousExpanded || previousTransition.currentState) {
+            if (!showUnavailable || previousExpanded) {
             item {
-                PreviousExamReveal(showUnavailable, previousTransition) {
                 ScreenHeading(
                     title = "Exam schedule",
                     subtitle = distinctSubtitle(schedule.title, "Exam schedule", "Dates, times and rooms")
@@ -2868,7 +2864,6 @@ private fun ExamScheduleContent(
                         }
                     }
                 )
-                }
             }
 
             if (status != ExamScheduleStatus.Completed) {
@@ -2929,7 +2924,6 @@ private fun ExamScheduleContent(
                     }
                 }
                 itemsIndexed(orderedEntries.take(upcomingCount)) { index, entry ->
-                    PreviousExamReveal(showUnavailable, previousTransition) {
                     ExamScheduleCard(
                         entry = entry,
                         isNext = index == nextExam,
@@ -2938,7 +2932,6 @@ private fun ExamScheduleContent(
                         showStatus = status != ExamScheduleStatus.Unavailable,
                         referenceOnly = status == ExamScheduleStatus.Unavailable && unavailable.referenceOnly
                     )
-                    }
                 }
                 if (upcomingCount < orderedEntries.size) {
                     if (status != ExamScheduleStatus.Completed) {
@@ -2953,14 +2946,12 @@ private fun ExamScheduleContent(
                         }
                     }
                     items(orderedEntries.drop(upcomingCount)) { entry ->
-                        PreviousExamReveal(showUnavailable, previousTransition) {
                         ExamScheduleCard(
                             entry = entry,
                             isNext = false,
                             today = today,
                             nowMinuteOfDay = nowMinute
                         )
-                        }
                     }
                 }
             }
@@ -2970,7 +2961,6 @@ private fun ExamScheduleContent(
             // timetable itself.
             if (!schedule.notice.isNullOrBlank()) {
                 item {
-                    PreviousExamReveal(showUnavailable, previousTransition) {
                     Text(
                         text = schedule.notice,
                         modifier = Modifier
@@ -2980,34 +2970,10 @@ private fun ExamScheduleContent(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    }
                 }
             }
             }
         }
-    }
-}
-
-@Composable
-private fun PreviousExamReveal(
-    animate: Boolean,
-    transition: Transition<Boolean>,
-    content: @Composable () -> Unit
-) {
-    if (!animate) {
-        content()
-    } else {
-        transition.AnimatedVisibility(
-            visible = { it },
-            enter = expandVertically(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                expandFrom = Alignment.Top
-            ) + fadeIn(tween(180, delayMillis = 60)),
-            exit = shrinkVertically(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-                shrinkTowards = Alignment.Top
-            ) + fadeOut(tween(120))
-        ) { content() }
     }
 }
 
@@ -6301,11 +6267,6 @@ private fun PortalNoticeBanner(
     }
 }
 
-internal fun errorStateHeading(error: String): String =
-    if (error.contains("portal page was not recognized", ignoreCase = true) ||
-        error.startsWith("Couldn't read the portal page", ignoreCase = true)
-    ) "Couldn't read portal page" else "Connection problem"
-
 @Composable
 private fun ErrorStateCard(error: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Box(
@@ -6330,7 +6291,7 @@ private fun ErrorStateCard(error: String, onRetry: () -> Unit, modifier: Modifie
                     modifier = Modifier.size(28.dp)
                 )
                 Text(
-                    text = errorStateHeading(error),
+                    text = "Connection problem",
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center
                 )
