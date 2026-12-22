@@ -30,6 +30,17 @@ object NextClassWidgetSession {
     private const val PREFS = "iulms_widget"
     private const val KEY_SIGNED_IN = "signed_in"
     private const val KEY_EXAM_REFRESH_FAILED = "exam_refresh_failed"
+    private const val KEY_EXAM_PORTAL_UNAVAILABLE = "exam_portal_unavailable"
+
+    fun examPortalUnavailable(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_EXAM_PORTAL_UNAVAILABLE, false)
+
+    fun markExamPortalUnavailable(context: Context, unavailable: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_EXAM_PORTAL_UNAVAILABLE, unavailable)
+        }
+    }
 
     fun examCacheReliable(context: Context): Boolean =
         !context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

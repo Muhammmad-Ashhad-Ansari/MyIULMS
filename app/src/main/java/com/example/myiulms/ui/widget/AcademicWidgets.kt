@@ -97,7 +97,11 @@ class ExamCountdownWidget : GlanceAppWidget() {
                         runCatching {
                             val user = context.appContainer.secureStore.load()?.first
                             if (user == null) null else context.appContainer.examScheduleRepo
-                                .cachedExamScheduleFor(user)?.let { ExamScheduleSnapshot(it.payload.toModel().entries, it.fetchedAt, NextClassWidgetSession.examCacheReliable(context)) }
+                                .cachedExamScheduleFor(user)?.let {
+                                    ExamScheduleSnapshot(it.payload.toModel().entries, it.fetchedAt,
+                                        NextClassWidgetSession.examCacheReliable(context),
+                                        NextClassWidgetSession.examPortalUnavailable(context))
+                                }
                         }.getOrNull()
                     }
                 }

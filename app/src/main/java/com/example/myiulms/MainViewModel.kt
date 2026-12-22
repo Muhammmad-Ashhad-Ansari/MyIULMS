@@ -429,7 +429,8 @@ class MainViewModel(
             examSchedule = exams.payload.toModel()
             examScheduleUpdatedAt = exams.fetchedAt
             examScheduleFromCache = true
-            NextClassWidgetSession.setExamSnapshot(ExamScheduleSnapshot(examSchedule!!.entries, exams.fetchedAt, NextClassWidgetSession.examCacheReliable(getApplication())))
+            NextClassWidgetSession.setExamSnapshot(ExamScheduleSnapshot(examSchedule!!.entries, exams.fetchedAt,
+                NextClassWidgetSession.examCacheReliable(getApplication()), NextClassWidgetSession.examPortalUnavailable(getApplication())))
         }
         if (weeklySchedule == null && weekly != null) {
             weeklySchedule = weekly.payload
@@ -954,6 +955,9 @@ class MainViewModel(
 
     private fun loadExamSchedule(showRefreshFeedback: Boolean = false) =
         launchScreenTask(EXAM_SCHEDULE_SCREEN, showRefreshFeedback) {
+            if (NextClassWidgetSession.examPortalUnavailable(getApplication())) {
+                examTemporarilyUnavailable = true
+            }
             try {
                 examRepo.examScheduleUpdates(loggedInUser).collect { result ->
                     when (result) {
@@ -967,17 +971,21 @@ class MainViewModel(
                             examScheduleFromCache = update.fromCache
                             if (!update.fromCache) {
                                 examTemporarilyUnavailable = false
+                                NextClassWidgetSession.markExamPortalUnavailable(getApplication(), false)
                                 NextClassWidgetSession.markExamRefresh(getApplication(), failed = false)
                             }
-                            NextClassWidgetSession.setExamSnapshot(ExamScheduleSnapshot(update.value.entries, update.fetchedAt, NextClassWidgetSession.examCacheReliable(getApplication())))
+                            NextClassWidgetSession.setExamSnapshot(ExamScheduleSnapshot(update.value.entries, update.fetchedAt,
+                                NextClassWidgetSession.examCacheReliable(getApplication()), NextClassWidgetSession.examPortalUnavailable(getApplication())))
                             if (!update.fromCache) NextClassWidgetSession.onDataChanged(getApplication())
                         }
                         ExamScheduleUpdate.TemporarilyUnavailable -> {
                             examTemporarilyUnavailable = true
                             examLastCheckedAt = System.currentTimeMillis()
+                            NextClassWidgetSession.markExamPortalUnavailable(getApplication(), true)
                             NextClassWidgetSession.markExamRefresh(getApplication(), failed = true)
                             NextClassWidgetSession.setExamSnapshot(
-                                ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L, reliable = false)
+                                ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L,
+                                    reliable = false, portalUnavailable = true)
                             )
                             NextClassWidgetSession.onDataChanged(getApplication())
                         }
@@ -990,10 +998,11 @@ class MainViewModel(
                     clearWeeklySchedule()
                     clearExamSchedule()
                 }
-                examTemporarilyUnavailable = false
+                examTemporarilyUnavailable = retainExamUnavailableAfterFailure(examTemporarilyUnavailable, e)
                 NextClassWidgetSession.markExamRefresh(getApplication(), failed = true)
                 NextClassWidgetSession.setExamSnapshot(
-                    ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L, reliable = false)
+                    ExamScheduleSnapshot(examSchedule?.entries.orEmpty(), examScheduleUpdatedAt ?: 0L,
+                        reliable = false, portalUnavailable = NextClassWidgetSession.examPortalUnavailable(getApplication()))
                 )
                 NextClassWidgetSession.onDataChanged(getApplication())
                 throw e
@@ -1401,6 +1410,10 @@ const val OFFLINE_MESSAGE = "Couldn't reach IULMS. Pull down to try again."
 /** Screen-load index for the midterm sub-view, separate from the Semester result index `2`. */
 const val MIDTERM_SCREEN = 5
 const val EXAM_SCHEDULE_SCREEN = 6
+
+/** Retain the last explicit portal notice across retryable I/O failures. */
+internal fun retainExamUnavailableAfterFailure(previous: Boolean, error: Exception): Boolean =
+    previous && error is IOException
 
 internal fun scheduleScreenIndex(examSelected: Boolean): Int =
     if (examSelected) EXAM_SCHEDULE_SCREEN else 0

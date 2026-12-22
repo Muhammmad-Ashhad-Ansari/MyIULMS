@@ -56,4 +56,20 @@ class ExamScheduleStatusTest {
         assertEquals(ExamScheduleStatus.Completed, examScheduleStatus(old.copy(fetchedAtMillis = at - EXAM_STATUS_MAX_AGE_MILLIS), at))
         assertTrue(examScheduleStatus(future, at) is ExamScheduleStatus.Upcoming)
     }
+
+    @Test fun portalWithdrawalBlocksUpcomingButNotConfirmedPastOrOrdinaryRefreshFailure() {
+        val future = snapshot(listOf(exam("Monday, Nov 30th, 2026")))
+        assertEquals(ExamScheduleStatus.Unavailable,
+            examScheduleStatus(future.copy(reliable = false, portalUnavailable = true), now(8)))
+        assertEquals(ExamScheduleStatus.Upcoming(0, false),
+            examScheduleStatus(future.copy(reliable = false), now(8)))
+        val active = snapshot(listOf(exam()))
+        assertEquals(ExamScheduleStatus.Unavailable,
+            examScheduleStatus(active.copy(reliable = false, portalUnavailable = true), now(9)))
+        val past = snapshot(listOf(exam("Sunday, Nov 1st, 2026")))
+        assertEquals(ExamScheduleStatus.Completed,
+            examScheduleStatus(past.copy(reliable = false, portalUnavailable = true), now(8)))
+        assertEquals(ExamScheduleStatus.Upcoming(0, false),
+            examScheduleStatus(future.copy(portalUnavailable = false), now(8)))
+    }
 }

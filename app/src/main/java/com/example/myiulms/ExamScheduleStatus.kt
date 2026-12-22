@@ -10,7 +10,9 @@ const val EXAM_STATUS_MAX_AGE_MILLIS = 24 * 60 * 60 * 1000L
 data class ExamScheduleSnapshot(
     val entries: List<ExamScheduleEntry>,
     val fetchedAtMillis: Long,
-    val reliable: Boolean = true
+    val reliable: Boolean = true,
+    /** The portal explicitly withdrew the current schedule; unlike a network failure. */
+    val portalUnavailable: Boolean = false
 )
 
 sealed interface ExamScheduleStatus {
@@ -31,6 +33,7 @@ fun examScheduleStatus(snapshot: ExamScheduleSnapshot?, nowMillis: Long): ExamSc
         return ExamScheduleStatus.Unavailable
     val index = nextExamIndex(entries, today, minute)
         ?: return ExamScheduleStatus.Completed
+    if (snapshot.portalUnavailable) return ExamScheduleStatus.Unavailable
     if (nowMillis - snapshot.fetchedAtMillis >= EXAM_STATUS_MAX_AGE_MILLIS)
         return ExamScheduleStatus.Unavailable
     return ExamScheduleStatus.Upcoming(index, examPhase(entries[index], today, minute) == ExamPhase.InProgress)

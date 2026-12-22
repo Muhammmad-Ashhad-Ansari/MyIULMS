@@ -74,4 +74,14 @@ class WidgetSummariesTest {
         assertEquals("Schedule completed", saved.title)
         assertTrue(saved.subtitle.contains("Previous schedule"))
     }
+
+    @Test fun withdrawnFutureExamIsUnavailableButNetworkFailureKeepsReference() {
+        val now = today.atTime(10, 0).atZone(CampusZone).toInstant().toEpochMilli()
+        val exam = ExamScheduleEntry("Sunday, Nov 22nd, 2026", "9:00 AM - 10:00 AM", "Example", "", "", "")
+        val snapshot = ExamScheduleSnapshot(listOf(exam), now, reliable = false)
+        assertEquals("Schedule unavailable", examWidgetSummary(snapshot.copy(portalUnavailable = true), now).title)
+        val offline = examWidgetSummary(snapshot, now)
+        assertEquals("Example", offline.title)
+        assertTrue(offline.subtitle.contains("refresh failed"))
+    }
 }
