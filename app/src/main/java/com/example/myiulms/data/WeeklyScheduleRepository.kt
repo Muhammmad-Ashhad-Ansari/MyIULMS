@@ -6,6 +6,7 @@ import com.example.myiulms.IulmsSession
 import com.example.myiulms.WeeklySchedule
 import com.example.myiulms.domain.portal.PortalNoticeException
 import com.example.myiulms.domain.portal.detectPortalNotice
+import com.example.myiulms.domain.portal.requireWeeklyPage
 import com.example.myiulms.parseWeeklySchedule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +75,7 @@ class WeeklyScheduleRepository(
         val html = client.getHtml(WEEKLY_SCHEDULE_PATH)
         detectPortalNotice(html)?.let { throw PortalNoticeException(it) }
         val schedule = parseWeeklySchedule(html)
+        requireWeeklyPage(html, schedule)
         if (owner != null) {
             val bytes = encodeEnvelope(
                 WeeklySchedule.serializer(),

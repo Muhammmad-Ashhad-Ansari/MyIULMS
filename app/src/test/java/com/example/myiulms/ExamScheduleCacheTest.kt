@@ -113,13 +113,13 @@ class ExamScheduleCacheTest {
     }
 
     @Test
-    fun `exam page with no rows is a confirmed withdrawal`() {
+    fun `exam heading alone is not a confirmed withdrawal`() {
         val bannerOnly = """
             <html><body>
               <div class="label-head"><span class="label-head-text">Exam Schedule</span></div>
             </body></html>
         """.trimIndent()
-        assertEquals(ExamScheduleFetch.ConfirmedEmpty, classifyExamSchedulePage(bannerOnly, emptySchedule))
+        assertEquals(ExamScheduleFetch.Inconclusive, classifyExamSchedulePage(bannerOnly, emptySchedule))
 
         val emptyTable = """
             <html><body>
