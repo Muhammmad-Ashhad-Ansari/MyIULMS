@@ -45,7 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -100,7 +100,8 @@ fun AcademicPolicySheet(onDismissRequest: () -> Unit) {
     // constraint, which re-measures the lazy viewport, which re-clamps the scroll
     // position. That is what produced the bounce at the bottom edge. A fixed dp
     // value derived from configuration is stable across that whole cycle.
-    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val maxSheetHeight = with(LocalDensity.current) { (windowHeight * 0.92f).toDp() }
 
     // Start at the beginning so the first section is discoverable.
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = OPEN_ON_ITEM_INDEX)
@@ -109,7 +110,7 @@ fun AcademicPolicySheet(onDismissRequest: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(
             topStart = AppRadius.Hero,
             topEnd = AppRadius.Hero
