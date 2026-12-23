@@ -77,6 +77,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -134,6 +135,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.myiulms.ui.theme.WarningForegroundLight
 import com.example.myiulms.ui.theme.WarningForegroundDark
@@ -414,6 +416,12 @@ private fun HomeScreen(
     tabRequest: TabRequest?,
     onTabRequestHandled: () -> Unit
 ) {
+    val announcement = vm.announcement
+    if (announcement.showPopup && announcement.text != null && vm.portalNotice == null &&
+        !vm.evaluationRequired && vm.updateCheckState == null
+    ) {
+        UniversityAnnouncementDialog(announcement.text, onDismiss = vm::dismissAnnouncement)
+    }
     val pagerState = rememberPagerState(initialPage = 0) { TAB_COUNT }
     // The pager is the single source of truth. `settledPage` only changes after
     // a swipe or tap has settled, so loading, refresh and error state always
@@ -430,6 +438,12 @@ private fun HomeScreen(
     var resultSubTab by rememberSaveable { mutableIntStateOf(RESULT_SUB_SEMESTER) }
     var scheduleSubTab by rememberSaveable { mutableIntStateOf(0) }
     val homeLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(homeLifecycle, vm.loggedIn) {
+        if (vm.loggedIn) homeLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.refreshAnnouncement()
+            awaitCancellation()
+        }
+    }
     LaunchedEffect(settledPage, scheduleSubTab, vm.examTemporarilyUnavailable, vm.loggedIn, homeLifecycle) {
         if (settledPage == SCHEDULE_PAGE && scheduleSubTab == 1 && vm.examTemporarilyUnavailable && vm.loggedIn) {
             homeLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -665,6 +679,8 @@ private fun HomeScreen(
                     // rests while a load is already running.
                     refreshEnabled = !screenState.loading,
                     onCheckForUpdates = vm::checkForUpdates,
+                    hasAnnouncement = vm.announcement.text != null && vm.loggedIn,
+                    onOpenAnnouncement = vm::openAnnouncement,
                     onLogout = vm::logout,
                     studentName = vm.studentName,
                     rememberMe = vm.rememberMe,
@@ -1363,6 +1379,8 @@ private fun PortalTopBar(
     onRefresh: () -> Unit,
     refreshEnabled: Boolean,
     onCheckForUpdates: () -> Unit,
+    hasAnnouncement: Boolean,
+    onOpenAnnouncement: () -> Unit,
     onLogout: () -> Unit,
     /** Whether the encrypted login is kept; class reminders need it. */
     rememberMe: Boolean,
@@ -1462,6 +1480,13 @@ private fun PortalTopBar(
                     )
                     PolicyOverflowItem(onDismissMenu = { menuExpanded = false })
                     AcademicCalendarOverflowItem(onDismissMenu = { menuExpanded = false })
+                    if (hasAnnouncement) {
+                        MyIulmsDropdownMenuItem(
+                            text = "Announcements",
+                            leadingIcon = Icons.Rounded.Campaign,
+                            onClick = { menuExpanded = false; onOpenAnnouncement() }
+                        )
+                    }
                     ClassRemindersMenuItem(
                         rememberMe = rememberMe,
                         snackbarHostState = snackbarHostState

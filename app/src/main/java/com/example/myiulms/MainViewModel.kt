@@ -24,6 +24,12 @@ import com.example.myiulms.data.toModel
 import com.example.myiulms.domain.portal.PortalNotice
 import com.example.myiulms.domain.portal.PortalNoticeException
 import com.example.myiulms.domain.portal.detectPortalNotice
+import com.example.myiulms.domain.portal.AnnouncementPage
+import com.example.myiulms.domain.portal.AnnouncementState
+import com.example.myiulms.domain.portal.announcementMarker
+import com.example.myiulms.domain.portal.announcementOwnerKey
+import com.example.myiulms.domain.portal.applyAnnouncementPage
+import com.example.myiulms.domain.portal.parseAnnouncementPage
 import com.example.myiulms.domain.result.MidtermParseOutcome
 import com.example.myiulms.domain.result.MidtermResult
 import com.example.myiulms.domain.result.parseMidtermResult
@@ -130,6 +136,42 @@ class MainViewModel(
      * back logged-out, it retries that fresh session instead of logging in again.
      */
     private var sessionEpoch = 0
+    internal var announcement by mutableStateOf(AnnouncementState())
+        private set
+    private var announcementJob: Job? = null
+    private val announcementPreferences: SharedPreferences
+        get() = getApplication<Application>().getSharedPreferences("iulms_announcement_seen", Context.MODE_PRIVATE)
+
+    internal fun refreshAnnouncement() {
+        val user = loggedInUser ?: return
+        if (!loggedIn || announcementJob?.isActive == true) return
+        val epoch = sessionEpoch
+        announcementJob = sessionScope.launch {
+            val page = try {
+                withContext(Dispatchers.IO) { parseAnnouncementPage(client.getHtml("/sic/sic.php")) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (!loggedIn || loggedInUser != user || sessionEpoch != epoch) return@launch
+            val key = announcementOwnerKey(user)
+            val seen = announcementPreferences.getString(key, null)
+            announcement = applyAnnouncementPage(announcement, page, user, seen)
+            if (page == AnnouncementPage.Absent) announcementPreferences.edit().remove(key).apply()
+        }
+    }
+
+    internal fun dismissAnnouncement() {
+        val user = loggedInUser ?: return
+        val text = announcement.text ?: return
+        announcementPreferences.edit().putString(announcementOwnerKey(user), announcementMarker(user, text)).apply()
+        announcement = announcement.copy(showPopup = false)
+    }
+
+    internal fun openAnnouncement() {
+        if (announcement.text != null) announcement = announcement.copy(showPopup = true)
+    }
     /** Serialises silent re-sign-ins so parallel loads share one login. */
     private val sessionRecoveryLock = Mutex()
 
@@ -678,6 +720,7 @@ class MainViewModel(
             portalNotice = homeNotice
             loggedIn = true
             sessionEpoch++
+            refreshAnnouncement()
             return SignInOutcome.SignedIn
         } else {
             errorMsg = "Sign in failed. Check your registration number and password. " +
@@ -871,6 +914,8 @@ class MainViewModel(
      */
     private fun clearSessionState() {
         sessionJob.cancel()
+        announcementJob = null
+        announcement = AnnouncementState()
         sessionJob = SupervisorJob(viewModelScope.coroutineContext[Job])
         challengedScreens.clear()
         pendingVerification = null
@@ -1137,6 +1182,7 @@ class MainViewModel(
     // button and the retry buttons confirm with it; the pull gesture passes
     // false because its own on-screen indicator is the success signal.
     fun refresh(tab: Int, showRefreshFeedback: Boolean = true) {
+        refreshAnnouncement()
         // Student gesture (refresh button / pull / retry card): verification
         // ka naya budget, taake blocked network par bhi ek aur koshish ho sake.
         automaticVerificationCycles = 0

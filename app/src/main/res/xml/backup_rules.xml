@@ -8,4 +8,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="iulms_secure.xml" />
     <exclude domain="sharedpref" path="iulms_widget.xml" />
+    <exclude domain="sharedpref" path="iulms_announcement_seen.xml" />
 </full-backup-content>
